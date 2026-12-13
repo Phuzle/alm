@@ -48,6 +48,7 @@ func init() {
 		{name: "init", usage: "init <zsh|bash|fish|powershell>", summary: "print shell integration (add to your shell rc)", run: cmdInit},
 		{name: "export", usage: "export <zsh|bash|fish|powershell|json>", summary: "print active aliases as shell code or JSON", run: cmdExport},
 		{name: "completion", usage: "completion <zsh|bash|fish|powershell>", summary: "print only the completion script", run: cmdCompletion},
+		{name: "shortcuts", aliases: []string{"shortcut", "siri"}, usage: "shortcuts <name> [-y] [args... -t \"Siri phrase\"] [--silent] [-o folder] [--no-open]", summary: "make Siri shortcuts for an alias and each of its commands (macOS)", passthrough: true, run: cmdShortcut},
 		{name: "mcp", usage: "mcp [--read-only] [--no-run]", summary: "serve your aliases to AI clients over MCP (claude mcp add alm -- alm mcp)", run: cmdMCP},
 		{name: "path", usage: "path", summary: "print the location of the alias store", run: cmdPath},
 		{name: "help", aliases: []string{"h"}, usage: "help", summary: "show this help", run: func([]string) error { printHelp(os.Stdout); return nil }},

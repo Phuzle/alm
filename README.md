@@ -167,6 +167,34 @@ For clients configured with JSON (Claude Desktop's `claude_desktop_config.json`,
 
 Changes an AI makes show up in your open shells the next time you run any `alm` command there, or in a new shell.
 
+## Siri and Shortcuts (macOS)
+
+`alm shortcuts NAME` turns an alias into Siri shortcuts: one for the bare command and one for each command the script completes. It asks what you'll say for each, and for commands that take a value, Siri asks for it out loud.
+
+```text
+$ alm shortcuts nosleep
+nosleep can do 6 things. For each, type what you'll say to Siri,
+Enter for the suggestion, or - to skip it.
+
+  nosleep on  Disable sleep
+  Siri phrase [nosleep on]: Keep Mac awake
+
+  nosleep for …  Disable sleep for a while
+  takes a value: 30m 1h 2h 4h 8h
+  Siri phrase [nosleep for]: Keep Mac awake for
+  Have Siri ask "For how long?" each time? [Y/n, or type a fixed value]:
+…
++ "Keep Mac awake" → alm run nosleep on
++ "Keep Mac awake for" → alm run nosleep for <for how long?>
+```
+
+Shortcuts then asks to add each one; click **Add Shortcut**, and "Hey Siri, keep Mac awake" runs `alm run nosleep on`. Siri reads out what the command printed (`--silent` skips that).
+
+- `alm shortcuts NAME ARGS… -t "phrase"` makes one shortcut with fixed arguments, such as `alm shortcuts serve dev ~/code/web -y -t "Start the web app"`.
+- `-y` accepts every suggestion without asking; `-o DIR --no-open` saves the signed `.shortcut` files instead of adding them.
+- The first time, turn on **Shortcuts → Settings → Advanced → Allow Running Scripts**.
+- Shortcuts run without a terminal, so commands that need `sudo` or ask questions fail; give them fixed arguments, or allow the specific `sudo` command without a password.
+
 ## Where data lives
 
 | | Path |
