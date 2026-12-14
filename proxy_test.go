@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -107,7 +108,7 @@ func TestProxyCA(t *testing.T) {
 	if err != nil || created || !again.cert.Equal(ca.cert) {
 		t.Fatal("the CA should be loaded, not made again", err)
 	}
-	if fi, _ := os.Stat(filepath.Join(os.Getenv("ALM_PROXY_DIR"), "ca-key.pem")); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(filepath.Join(os.Getenv("ALM_PROXY_DIR"), "ca-key.pem")); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Errorf("key mode %v", fi.Mode().Perm())
 	}
 	leaf, err := ca.leafFor("pr.git")
