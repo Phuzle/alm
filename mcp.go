@@ -273,6 +273,44 @@ func mcpTools(o mcpOptions) []*mcpTool {
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
 			run:         func(a map[string]any) (string, error) { return mcpNames(a, "rm") }, writes: true,
 		},
+		{
+			Name: "alm_proxy_list", Title: "List proxy links",
+			Description: "List the hostnames `alm proxy` serves (like https://pr.git), what each points at (a serve instance, a Docker container or a port), where that is now, and whether it answers.",
+			InputSchema: schema(nil, map[string]any{}),
+			Annotations: ro, run: func(map[string]any) (string, error) { return almChange("proxy", "ls", "--json") },
+		},
+		{
+			Name: "alm_proxy_link", Title: "Link a hostname",
+			Description: "Give a local server an https name: `alm proxy TARGET HOSTNAME`. target is a serve instance name, a Docker container (container:PORT picks a port) or a port like :5173. The link follows the source when it restarts on another port. A new domain ending (.git, .db…) or a real one (.com) shows the user a macOS password dialog once; names ending in .localhost need none.",
+			InputSchema: schema([]string{"target", "hostname"}, map[string]any{
+				"target":   str("serve instance name, Docker container, or :port"),
+				"hostname": str("Hostname such as pr.git or app.localhost (http://name for plain HTTP)"),
+				"source":   map[string]any{"type": "string", "enum": []string{"serve", "docker", "port"}, "description": "What target is (guessed when left out)"},
+			}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+			run: func(a map[string]any) (string, error) {
+				args := []string{"proxy"}
+				if s := argString(a, "source"); s != "" {
+					args = append(args, "--source="+s)
+				}
+				return almChange(append(args, "--", argString(a, "target"), argString(a, "hostname"))...)
+			},
+			writes: true,
+		},
+		{
+			Name: "alm_proxy_unlink", Title: "Unlink hostnames",
+			Description: "Remove proxy links by hostname or by target.",
+			InputSchema: schema([]string{"names"}, map[string]any{"names": strs("Hostnames or targets")}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
+			run: func(a map[string]any) (string, error) {
+				names, err := argStrings(a, "names")
+				if err != nil || len(names) == 0 {
+					return "", errors.New("names is required")
+				}
+				return almChange(append([]string{"proxy", "rm"}, names...)...)
+			},
+			writes: true,
+		},
 	}
 	var out []*mcpTool
 	for _, t := range all {

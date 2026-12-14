@@ -37,10 +37,10 @@ func cmdShortcut(args []string) error {
 		case a == "--":
 			pos = append(pos, args[i+1:]...)
 			i = len(args)
-		case (a == "-t" || a == "--title" || a == "-o" || a == "--out") && i+1 < len(args):
-			flags[map[string]string{"-t": "title", "--title": "title", "-o": "out", "--out": "out"}[a]] = args[i+1]
+		case (a == "-t" || a == "--title" || a == "-o" || a == "--out" || a == "--ask") && i+1 < len(args):
+			flags[map[string]string{"-t": "title", "--title": "title", "-o": "out", "--out": "out", "--ask": "ask"}[a]] = args[i+1]
 			i++
-		case strings.HasPrefix(a, "--title="), strings.HasPrefix(a, "--out="):
+		case strings.HasPrefix(a, "--title="), strings.HasPrefix(a, "--out="), strings.HasPrefix(a, "--ask="):
 			k, v, _ := strings.Cut(strings.TrimPrefix(a, "--"), "=")
 			flags[k] = v
 		case a == "--silent" || a == "--no-open" || a == "--yes" || a == "--all":
@@ -52,7 +52,7 @@ func cmdShortcut(args []string) error {
 		}
 	}
 	if len(pos) == 0 {
-		return errors.New("usage: alm shortcuts <name> [-y] [-o folder]   (one per command, asks for each Siri phrase)\n       alm shortcut <name> <args...> [-t \"Siri phrase\"]   (one shortcut, fixed arguments)")
+		return errors.New("usage: alm shortcuts <name> [-y] [-o folder]   (one per command, asks for each Siri phrase)\n       alm shortcuts <name> <args...> -t \"Siri phrase\" [--ask \"Which one?\"]   (one shortcut)")
 	}
 	s, err := loadStore()
 	if err != nil {
@@ -72,7 +72,7 @@ func cmdShortcut(args []string) error {
 		if title == "" {
 			title = strings.Join(pos, " ")
 		}
-		specs = []shortcutSpec{{title: title, words: pos}}
+		specs = []shortcutSpec{{title: title, words: pos, ask: flags["ask"]}}
 	} else {
 		specs = discoverShortcuts(*a)
 		if len(specs) > 1 && !has(flags, "yes") {
@@ -97,9 +97,15 @@ func cmdShortcut(args []string) error {
 		return err
 	}
 	alm := almPath()
+	// Shortcuts runs scripts with a bare PATH (/usr/bin:/bin:…), so tools from
+	// Homebrew, bun, docker… would be missing: carry this shell's PATH along.
+	env := ""
+	if p := os.Getenv("PATH"); p != "" {
+		env = "export PATH=" + posixQuote(p) + "\n"
+	}
 	var files []string
 	for _, sp := range specs {
-		script := shortcutScript(alm, sp.words, sp.ask != "")
+		script := env + shortcutScript(alm, sp.words, sp.ask != "")
 		out := filepath.Join(dir, sanitizeFile(sp.title)+".shortcut")
 		if err := signShortcut(shortcutPlist(script, sp.ask, !has(flags, "silent")), out); err != nil {
 			return err
@@ -149,7 +155,7 @@ func discoverShortcuts(a Alias) []shortcutSpec {
 			}
 		}
 		if len(sp.hints) > 0 {
-			sp.ask = "Which " + w[0] + "?"
+			sp.ask = "Which one?"
 			if w[0] == "for" {
 				sp.ask = "For how long?"
 			}
@@ -260,25 +266,20 @@ func signShortcut(plist, out string) error {
 // shell's PATH, so this is an absolute path, preferring a stable symlink
 // (/opt/homebrew/bin/alm) over the versioned file it points to.
 func almPath() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return "alm"
-	}
-	real, _ := filepath.EvalSymlinks(exe)
 	for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin", filepath.Join(os.Getenv("HOME"), ".local/bin"), filepath.Join(os.Getenv("HOME"), "go/bin")} {
-		p := filepath.Join(dir, "alm")
-		if r, err := filepath.EvalSymlinks(p); err == nil && r == real {
+		if p := filepath.Join(dir, "alm"); isFile(p) {
 			return p
 		}
 	}
 	if p, err := exec.LookPath("alm"); err == nil {
-		if r, _ := filepath.EvalSymlinks(p); r == real {
-			if abs, err := filepath.Abs(p); err == nil {
-				return abs
-			}
+		if abs, err := filepath.Abs(p); err == nil {
+			return abs
 		}
 	}
-	return exe
+	if exe, err := os.Executable(); err == nil {
+		return exe
+	}
+	return "alm"
 }
 
 // shortcutScript is the shell line the shortcut runs; with asked, the answer

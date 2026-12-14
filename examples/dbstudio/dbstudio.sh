@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# dbstudio — Drizzle Gateway (multi-database Drizzle Studio) at http://db.localhost
+# dbstudio — Drizzle Gateway (multi-database Drizzle Studio) at https://studio.db
 #
-#   dbstudio up                 start gateway, proxy and watcher (the default)
+#   dbstudio up                 start the gateway and watcher (the default)
 #   dbstudio down               stop everything (saved connections are kept)
 #   dbstudio join <name…>       link a container (or every DB on a network) now, and keep it linked
 #   dbstudio join --all         link every database container that's running
@@ -11,7 +11,8 @@
 #   dbstudio dbs                list database containers and their registered databases
 #   dbstudio status | logs | open
 #
-#   --host=NAME                 hostname to serve on (default db.localhost)
+#   --host=NAME                 hostname to serve on, through `alm proxy` (default studio.db;
+#                               without alm proxy it's http://localhost:4983)
 #
 # Linking connects the database container to the `dbstudio` network and adds one
 # gateway connection per database inside it ("container/db"), with the user and
@@ -20,16 +21,17 @@
 # Re-run `dbstudio join <container>` to pick up databases created later.
 # DBs published on your Mac are reachable as host.docker.internal:<port>.
 #
-# alm:complete: up[Start gateway, proxy and watcher] down[Stop everything] join[Link a container or network] leave[Unlink and forget a container or network] auto[Link databases as they start] dbs[List databases] status[Show containers] logs[Follow gateway and watcher logs] open[Open in browser] --host=[Hostname to serve on] --help
+# alm:complete: up[Start the gateway and watcher] down[Stop everything] join[Link a container or network] leave[Unlink and forget a container or network] auto[Link databases as they start] dbs[List databases] status[Show containers] logs[Follow gateway and watcher logs] open[Open in browser] --host=[Hostname to serve on] --help
 # alm:complete join: --all[Every running database container] @cmd docker ps --format '{{.Names}}	{{.Image}}' 2>/dev/null | grep -v '^dbstudio-'; docker network ls --format '{{.Name}}	network' 2>/dev/null | grep -Ev '^(bridge|host|none|dbstudio)	'
 # alm:complete leave: --all[Unlink everything] @cmd cat "${ALM_SCRIPT_HOME:-$HOME/.config/alm/dbstudio}/targets" 2>/dev/null; docker network inspect -f '{{range .Containers}}{{.Name}}{{"\n"}}{{end}}' dbstudio 2>/dev/null | grep -v '^dbstudio-'
 # alm:complete auto: on[Link databases automatically] off[Only link names added with join]
-# alm:complete --host: db.localhost studio.localhost drizzle.localhost
+# alm:complete --host: studio.db db.localhost studio.localhost
 set -euo pipefail
 
 GW=dbstudio-gateway PROXY=dbstudio-proxy WATCH=dbstudio-watch NET=dbstudio VOL=dbstudio-data
-GW_IMAGE=ghcr.io/drizzle-team/gateway:latest PROXY_IMAGE=caddy:2-alpine WATCH_IMAGE=dbstudio-watch:1
-HOST=db.localhost
+GW_IMAGE=ghcr.io/drizzle-team/gateway:latest WATCH_IMAGE=dbstudio-watch:1
+HOST=studio.db
+# PROXY is the Caddy container older versions ran on port 80; `alm proxy` replaced it.
 
 if [ -n "${DBSTUDIO_INSIDE:-}" ]; then CONF=/config; API=http://$GW:4983/
 else CONF="${ALM_SCRIPT_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/dbstudio}"; API=http://127.0.0.1:4983/; fi
@@ -262,15 +264,12 @@ if [ -n "${DBSTUDIO_INSIDE:-}" ]; then inside; exit; fi
 write_files() {
   mkdir -p "$CONF"; touch "$TARGETS"
   cp "$0" "$CONF/dbstudio.sh"
-  cat >"$CONF/Caddyfile" <<EOF
-{
-	admin off
-	auto_https off
+  rm -f "$CONF/Caddyfile"
 }
-http://$HOST {
-	reverse_proxy $GW:4983
-}
-EOF
+
+# The address: https://$HOST through alm proxy when it's there, else the port.
+url() {
+  if alm proxy --help >/dev/null 2>&1 && u=$(alm proxy url "$HOST" 2>/dev/null); then echo "$u"; else echo "http://localhost:4983"; fi
 }
 
 start_watcher() {
@@ -297,13 +296,13 @@ up() {
     for _ in $(seq 30); do curl -fs -o /dev/null "$API" && break; sleep 0.5; done
   fi
   docker rm -f "$PROXY" >/dev/null 2>&1 || true
-  docker run -d --name "$PROXY" --restart unless-stopped --network "$NET" \
-    -v "$CONF/Caddyfile:/etc/caddy/Caddyfile:ro" -p 127.0.0.1:80:80 "$PROXY_IMAGE" >/dev/null
-  echo "started $PROXY"
+  if alm proxy --help >/dev/null 2>&1; then
+    alm proxy --source=docker -q -- "$GW:4983" "$HOST" || echo "couldn't link $HOST (alm proxy); it's at http://localhost:4983"
+  fi
   start_watcher
   echo "started $WATCH"
   sleep 3; docker logs "$WATCH" 2>&1 | sed 's/^\[[0-9:]*\] /  /'
-  echo "→ http://$HOST   (also http://localhost:4983)"
+  echo "→ $(url)   (also http://localhost:4983)"
 }
 
 # Run a command inside the watcher, refreshing it first if this script changed.
@@ -335,6 +334,6 @@ case "${CMD:-up}" in
     echo "linked: $(members "$NET" | tr ' ' '\n' | grep -v '^dbstudio-' | xargs)"
     echo "auto: $(auto_on && echo on || echo off)" ;;
   logs) docker logs -f --tail 50 "$WATCH" & docker logs -f --tail 20 "$GW"; wait ;;
-  open) open "http://$HOST" 2>/dev/null || xdg-open "http://$HOST" ;;
+  open) u=$(url); open "$u" 2>/dev/null || xdg-open "$u" ;;
   *) die "unknown command '$CMD' (see --help)" ;;
 esac

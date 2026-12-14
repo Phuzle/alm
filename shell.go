@@ -261,6 +261,9 @@ _alm() {
     (@rm@)
       items=(${(f)"$(command alm __complete all zsh 2>/dev/null)"})
       _describe -t aliases 'alias' items ;;
+    (@proxy@)
+      items=(${(f)"$(command alm __complete proxy zsh ${words[3]} 2>/dev/null)"})
+      (( CURRENT == 2 || CURRENT == 3 )) && _describe -t proxy 'proxy' items ;;
     (@show@|@rename@|@shortcuts@)
       if (( CURRENT == 2 )); then
         items=(${(f)"$(command alm __complete all zsh 2>/dev/null)"})
@@ -374,6 +377,7 @@ _alm_complete() {
       @disable@) words="$(command alm __complete active 2>/dev/null)" ;;
       @enable@) words="$(command alm __complete disabled 2>/dev/null)" ;;
       @rm@) words="$(command alm __complete all 2>/dev/null)" ;;
+      @proxy@) [ "$COMP_CWORD" -le 3 ] && words="$(command alm __complete proxy plain "${COMP_WORDS[2]}" 2>/dev/null)" ;;
       @show@|@rename@|@shortcuts@) [ "$COMP_CWORD" -eq 2 ] && words="$(command alm __complete all 2>/dev/null)" ;;
       init|completion) [ "$COMP_CWORD" -eq 2 ] && words="zsh bash fish" ;;
       export) [ "$COMP_CWORD" -eq 2 ] && words="zsh bash fish json" ;;
@@ -470,6 +474,7 @@ complete -c alm -n '__fish_seen_subcommand_from @ls@' -l json -d 'print JSON'
 complete -c alm -n '__fish_seen_subcommand_from @disable@' -a '(command alm __complete active fish)'
 complete -c alm -n '__fish_seen_subcommand_from @enable@' -a '(command alm __complete disabled fish)'
 complete -c alm -n '__fish_seen_subcommand_from @rm@ @show@ @rename@ @shortcuts@' -a '(command alm __complete all fish)'
+complete -c alm -n '__fish_seen_subcommand_from @proxy@' -f -a '(command alm __complete proxy fish (commandline -opc)[3])'
 complete -c alm -n '__fish_seen_subcommand_from init completion' -a 'zsh bash fish'
 complete -c alm -n '__fish_seen_subcommand_from export' -a 'zsh bash fish json'
 complete -c alm -n '__fish_seen_subcommand_from import' -F
@@ -591,6 +596,7 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName 'alm', 'al
       '^(@enable@)$' { $kind = 'disabled' }
       '^(@rm@)$' { $kind = 'all' }
       '^(@show@|@rename@|@shortcuts@)$' { if ($idx -eq 2) { $kind = 'all' } }
+      '^(@proxy@)$' { if ($idx -le 3) { $kind = 'proxy' } }
       '^(init|completion)$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell' } }
       '^export$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell', 'json' } }
       '^import$' { $static = '--disabled', '--force' }

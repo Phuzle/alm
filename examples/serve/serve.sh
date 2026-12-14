@@ -27,6 +27,8 @@
 #   -w, --wait SECS  wait this long for it to listen (default 60; 0 = don't wait)
 #   --fg             run in the foreground instead
 #   -o, --open       open it in the browser once it's up
+#   --proxy NAME     also serve it at https://NAME (or http://NAME), through `alm proxy`;
+#                    remembered, and the link follows it to any new port
 #
 # The port goes to the server as $PORT, and as --port / -p / -l for tools that
 # ignore $PORT (vite, next, astro, nuxt, angular, wrangler, serve). If a server
@@ -34,7 +36,7 @@
 # Servers keep running after you close the terminal. State and logs live in
 # $ALM_SCRIPT_HOME (~/.config/alm/serve).
 #
-# alm:complete: dev[Run the dev server] start[Run the start script] build[Build, then start] preview[Build, then preview] static[Serve files as they are] run[Run your own command with $PORT] detect[Show what each mode would run] ls[List servers] stop[Stop a server] restart[Restart a server] logs[Show a server's output] open[Open in the browser] rm[Stop and forget a server] prune[Forget stopped servers] -p[Port] --port -n[Name] --name -y[Don't ask] --yes -d[Start another copy] --dup -w[Seconds to wait for it to listen] --wait --fg[Run in the foreground] -o[Open in the browser] --open --help @dirs
+# alm:complete: dev[Run the dev server] start[Run the start script] build[Build, then start] preview[Build, then preview] static[Serve files as they are] run[Run your own command with $PORT] detect[Show what each mode would run] ls[List servers] stop[Stop a server] restart[Restart a server] logs[Show a server's output] open[Open in the browser] rm[Stop and forget a server] prune[Forget stopped servers] -p[Port] --port -n[Name] --name -y[Don't ask] --yes -d[Start another copy] --dup -w[Seconds to wait for it to listen] --wait --fg[Run in the foreground] -o[Open in the browser] --open --proxy=[Also serve it at https://NAME] --help @dirs
 # alm:complete dev: @dirs
 # alm:complete start: @dirs
 # alm:complete build: @dirs
@@ -212,16 +214,31 @@ inst_file() { printf '%s/%s.env' "$INST" "$1"; }
 load() { # NAME → NAME DIR CMD PORT PID MODE STARTED
   local f; f=$(inst_file "$1")
   [ -f "$f" ] || die "no server named '$1' (see: serve ls)"
-  NAME= DIR= CMD= PORT= PID= MODE= STARTED=
+  NAME= DIR= CMD= PORT= PID= MODE= STARTED= PROXY=
   # shellcheck disable=SC1090
   . "$f"
 }
 
 save() {
   {
-    printf 'NAME=%q\nDIR=%q\nCMD=%q\nPORT=%q\nPID=%q\nMODE=%q\nSTARTED=%q\n' "$NAME" "$DIR" "$CMD" "$PORT" "$PID" "$MODE" "$STARTED"
+    printf 'NAME=%q\nDIR=%q\nCMD=%q\nPORT=%q\nPID=%q\nMODE=%q\nSTARTED=%q\nPROXY=%q\n' "$NAME" "$DIR" "$CMD" "$PORT" "$PID" "$MODE" "$STARTED" "${PROXY:-}"
   } >"$(inst_file "$NAME")"
 }
+
+# The address to show: its alm proxy name when it has one, else localhost.
+url_of() {
+  local u=${PROXY:-}
+  # Linked some other way (alm proxy NAME host)? Show that name too.
+  [ -n "$u" ] || u=$(alm proxy url --source=serve "$NAME" 2>/dev/null) || u=
+  if [ -n "$u" ]; then printf '%s' "$u"; else printf 'http://localhost:%s' "$PORT"; fi
+}
+
+# link_proxy NAME HOST: serve NAME at HOST through alm proxy, and remember the URL.
+link_proxy() {
+  alm proxy --source=serve -q -- "$1" "$2" || { say "${D}couldn't link $2 (alm proxy)${R}"; return 0; }
+  load "$1"; PROXY=$(alm proxy url "$1" 2>/dev/null || true); save
+}
+unlink_proxy() { alm proxy rm --source=serve -q "$1" >/dev/null 2>&1 || true; }
 
 names() { local f; for f in "$INST"/*.env; do [ -f "$f" ] && basename "$f" .env; done | sort; return 0; }
 
@@ -270,7 +287,7 @@ open_url() {
 wait_up() {
   local secs=$2 i=0 ports
   load "$1"
-  [ "$secs" -gt 0 ] || { say "started ${B}$NAME${R} → http://localhost:$PORT (not waiting)"; return 0; }
+  [ "$secs" -gt 0 ] || { say "started ${B}$NAME${R} → $(url_of) (not waiting)"; return 0; }
   while [ $i -lt $((secs * 2)) ]; do
     if ! running "$PID"; then
       say "serve: ${B}$NAME${R} exited. Last lines of its log:"
@@ -283,7 +300,7 @@ wait_up() {
         *",$PORT,"*) ;;
         *) say "${D}it ignored port $PORT and listens on $ports${R}"; PORT=${ports%%,*}; save ;;
       esac
-      say "${G}●${R} ${B}$NAME${R} → ${C}http://localhost:$PORT${R}  ${D}(serve logs $NAME)${R}"
+      say "${G}●${R} ${B}$NAME${R} → ${C}$(url_of)${R}  ${D}(serve logs $NAME)${R}"
       return 0
     fi
     sleep 0.5; i=$((i + 1))
@@ -347,7 +364,7 @@ choose() { # DIR WANTED_MODE ASK → sets MODE CMD
 
 cmd_start() { # MODE(or empty) args…
   local want=$1; shift
-  local dir= port= name= ask=1 wait=60 fg=0 openit=0 dup=0 custom=()
+  local dir= port= name= ask=1 wait=60 fg=0 openit=0 dup=0 proxy= custom=()
   while [ $# -gt 0 ]; do
     case "$1" in
       -h|--help) usage; exit 0 ;;
@@ -358,6 +375,7 @@ cmd_start() { # MODE(or empty) args…
       -d|--dup|--duplicate) dup=1 ;;
       --fg) fg=1 ;;
       -o|--open) openit=1 ;;
+      --proxy) proxy=${2:?}; shift ;; --proxy=*) proxy=${1#*=} ;;
       --) shift; custom=("$@"); break ;;
       -*) die "unknown option '$1' (see --help)" ;;
       *) [ -z "$dir" ] || die "one folder at a time (got '$dir' and '$1')"; dir=$1 ;;
@@ -386,8 +404,10 @@ cmd_start() { # MODE(or empty) args…
     local same; same=$(load "$n"; [ "$DIR" = "$dir" ] && running "$PID" && printf '%s\t%s\t%s' "$MODE" "$PORT" "$NAME") || true
     if [ -n "$same" ] && [ "${same%%$'\t'*}" = "$MODE" ] && [ -z "$name" ] && [ -z "$port" ] && [ "$fg" = 0 ] && [ "$dup" = 0 ]; then
       local p=${same#*$'\t'}; p=${p%%$'\t'*}
-      say "${B}$n${R} is already running here → ${C}http://localhost:$p${R}  ${D}(serve restart $n, or --dup for another copy)${R}"
-      [ "$openit" = 0 ] || open_url "http://localhost:$p"
+      [ -z "$proxy" ] || link_proxy "$n" "$proxy"
+      local u; u=$(load "$n"; url_of)
+      say "${B}$n${R} is already running here → ${C}$u${R}  ${D}(serve restart $n, or --dup for another copy)${R}"
+      [ "$openit" = 0 ] || open_url "$u"
       return 0
     fi
   done
@@ -416,14 +436,17 @@ cmd_start() { # MODE(or empty) args…
     if [ -n "$old" ] && [ "$old" -ge 10000 ] && ! port_taken "$old"; then port=$old; else port=$(free_port); fi
   fi
 
+  # Same name as before keeps its proxy link.
+  PROXY=; [ -f "$(inst_file "$name")" ] && PROXY=$(load "$name"; printf '%s' "${PROXY:-}")
   NAME=$name DIR=$dir PORT=$port
   say "${D}$(pretty "$DIR")${R}  ${B}$MODE${R}: $CMD  ${D}(port $PORT)${R}"
   if [ "$fg" = 1 ]; then
     mkdir -p "$STATE/bin"; cd "$DIR"; export PORT SERVE_NAME=$NAME SERVE_BIN=$STATE/bin/$NAME; exec bash -c "$CMD"
   fi
   launch
+  [ -z "$proxy" ] || link_proxy "$NAME" "$proxy"
   wait_up "$NAME" "$wait" || exit 1
-  [ "$openit" = 0 ] || { load "$NAME"; open_url "http://localhost:$PORT"; }
+  [ "$openit" = 0 ] || { load "$NAME"; open_url "$(url_of)"; }
 }
 
 # ----------------------------------------------------------------- manage --
@@ -434,6 +457,9 @@ resolve() {
   if [ -n "$want" ]; then
     [ -f "$(inst_file "$want")" ] && { echo "$want"; return; }
     for n in $(names); do (load "$n"; [ "$PORT" = "$want" ]) && { echo "$n"; return; }; done
+    # As Siri hears it: "PRM", "P R M", "My app." → prm, my-app
+    local loose; loose=$(printf '%s' "$want" | tr 'A-Z' 'a-z' | tr -d ' .' )
+    for n in $(names); do [ "$(printf '%s' "$n" | tr -d ' .-')" = "${loose//-/}" ] && { echo "$n"; return; }; done
     die "no server named '$want' (see: serve ls)"
   fi
   here=$(pwd -P)
@@ -469,9 +495,9 @@ cmd_ls() {
         if running "$PID"; then
           ports=$(listen_ports "$PID")
           if [ -z "$ports" ]; then st=starting; else st=running; [[ ",$ports," == *",$PORT,"* ]] || PORT=${ports%%,*}; fi
-          printf '%s\t%s\thttp://localhost:%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$NAME" "$PORT" "$st" "$(uptime_of "$STARTED")" "$MODE" "$(pretty "$DIR")" "$CMD"
+          printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$st" "$NAME" "$(url_of)" "$st" "$(uptime_of "$STARTED")" "$MODE" "$(pretty "$DIR")" "$CMD"
         else
-          printf 'stopped\t%s\t-\tstopped\t-\t%s\t%s\t%s\n' "$NAME" "$MODE" "$(pretty "$DIR")" "$CMD"
+          printf 'stopped\t%s\t%s\tstopped\t-\t%s\t%s\t%s\n' "$NAME" "${PROXY:--}" "$MODE" "$(pretty "$DIR")" "$CMD"
         fi
       )
     done
@@ -543,12 +569,12 @@ case "${1:-}" in
   open)
     shift; n=$(one "${1:-}"); load "$n"
     running "$PID" || die "$n is not running (serve restart $n)"
-    open_url "http://localhost:$PORT" ;;
+    open_url "$(url_of)" ;;
   rm|forget)
     shift; [ $# -gt 0 ] || die "usage: serve rm NAME…"
-    for a in "$@"; do n=$(one "$a"); stop_one "$n" 2>/dev/null; rm -f "$(inst_file "$n")" "$LOGS/$n.log"; say "forgot $n"; done ;;
+    for a in "$@"; do n=$(one "$a"); stop_one "$n" 2>/dev/null; unlink_proxy "$n"; rm -f "$(inst_file "$n")" "$LOGS/$n.log"; say "forgot $n"; done ;;
   prune)
-    for n in $(names); do (load "$n"; running "$PID") || { rm -f "$(inst_file "$n")" "$LOGS/$n.log"; say "forgot $n"; }; done ;;
+    for n in $(names); do (load "$n"; running "$PID") || { unlink_proxy "$n"; rm -f "$(inst_file "$n")" "$LOGS/$n.log"; say "forgot $n"; }; done ;;
   detect)
     shift; d=${1:-.}; [ -d "$d" ] || die "no such folder: $d"; d=$(cd "$d" && pwd -P)
     say "$(pretty "$d") can run:"

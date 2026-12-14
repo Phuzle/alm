@@ -96,7 +96,7 @@ func TestMCPProtocol(t *testing.T) {
 			t.Errorf("tool %v is incomplete", tool)
 		}
 	}
-	if strings.Join(names, " ") != "alm_list alm_show alm_run alm_set alm_script alm_enable alm_disable alm_rename alm_remove" {
+	if strings.Join(names, " ") != "alm_list alm_show alm_run alm_set alm_script alm_enable alm_disable alm_rename alm_remove alm_proxy_list alm_proxy_link alm_proxy_unlink" {
 		t.Errorf("tools = %v", names)
 	}
 	if r[4]["error"].(map[string]any)["code"].(float64) != -32601 || r[5]["error"].(map[string]any)["code"].(float64) != -32602 {
@@ -106,7 +106,7 @@ func TestMCPProtocol(t *testing.T) {
 
 func TestMCPModes(t *testing.T) {
 	count := func(o mcpOptions) int { return len(mcpTools(o)) }
-	if count(mcpOptions{readOnly: true}) != 2 || count(mcpOptions{noRun: true}) != 8 || count(mcpOptions{}) != 9 {
+	if count(mcpOptions{readOnly: true}) != 3 || count(mcpOptions{noRun: true}) != 11 || count(mcpOptions{}) != 12 {
 		t.Errorf("read-only %d, no-run %d, all %d", count(mcpOptions{readOnly: true}), count(mcpOptions{noRun: true}), count(mcpOptions{}))
 	}
 	tempStore(t)

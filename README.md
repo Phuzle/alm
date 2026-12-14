@@ -191,9 +191,37 @@ Enter for the suggestion, or - to skip it.
 Shortcuts then asks to add each one; click **Add Shortcut**, and "Hey Siri, keep Mac awake" runs `alm run nosleep on`. Siri reads out what the command printed (`--silent` skips that).
 
 - `alm shortcuts NAME ARGS… -t "phrase"` makes one shortcut with fixed arguments, such as `alm shortcuts serve dev ~/code/web -y -t "Start the web app"`.
+- Add `--ask "Which one?"` to have Siri ask for the last argument, such as `alm shortcuts serve stop -t "Stop a server" --ask "Which one?"`.
+- Shortcuts run with the PATH of the terminal you made them in, so tools from Homebrew, bun or Docker are found.
 - `-y` accepts every suggestion without asking; `-o DIR --no-open` saves the signed `.shortcut` files instead of adding them.
 - The first time, turn on **Shortcuts → Settings → Advanced → Allow Running Scripts**.
 - Shortcuts run without a terminal, so commands that need `sudo` or ask questions fail; give them fixed arguments, or allow the specific `sudo` command without a password.
+
+## HTTPS names for local servers (alm proxy)
+
+`alm proxy` gives a local server a name like `https://pr.git`, with a certificate your browser trusts. It can point at a [`serve`](examples/README.md#serve-run-projects-in-the-background-each-on-its-own-port) instance, a Docker container or a port:
+
+```sh
+alm proxy prm pr.git                       # the serve instance "prm" (the source is guessed)
+alm proxy --source=docker pg pg.db         # a container; container:PORT picks one of its ports
+alm proxy :5173 app.test                   # a port
+alm proxy :8080 http://api.test            # plain HTTP instead of HTTPS (or --http)
+alm proxy ls                               # URL  SOURCE  TARGET  NOW  STATUS
+alm proxy rm app.test
+alm proxy open pr.git
+```
+
+- **Links are remembered**, in `~/.config/alm/proxy/routes.json`. Each request looks up where the source is now, so a serve instance restarted on another port, or a recreated container, keeps working. While it's down the name shows a page that reloads itself when it's back. A serve link is removed with `serve rm`, or `alm proxy rm`.
+- **`serve` can link as it starts**: `serve . --proxy=app.test --port=12345`. The name is kept with the instance and shown in `serve ls`.
+- **Setup happens on first use.**
+  - alm makes a local certificate authority and adds it to your login keychain. macOS asks for your password once.
+  - Names ending in `.localhost` need nothing else. Any other made-up ending (`.git`, `.db`, `.test`) is pointed at alm's DNS (127.0.0.1:5354) in `/etc/resolver`, once per ending, after a macOS password dialog. New names in that ending then work without asking.
+  - Names under real endings (`.com`, `.dev`) go in `/etc/hosts` one by one, which hides the real site on this Mac. Prefer a made-up ending.
+  - The proxy runs in the background and starts at login (`~/Library/LaunchAgents/dev.alm.proxy.plist`). It listens on ports 443 and 80, accepting connections from this Mac only.
+- `alm proxy setup` does all of this up front; `status`, `logs [-f]`, `restart` and `stop` manage it.
+- `--host-header=target` sends `localhost:PORT` to the server instead of the name, for dev servers that only accept their own address. (Vite can also be told to allow the name, in its `server.allowedHosts` setting.)
+- Firefox, Node and Bun keep their own trust lists. For Node and Bun, set `NODE_EXTRA_CA_CERTS=~/.config/alm/proxy/ca.pem`.
+- Linux uses `/etc/hosts` for every name and a systemd user service. Windows isn't supported yet.
 
 ## Where data lives
 
@@ -203,6 +231,7 @@ Shortcuts then asks to add each one; click **Add Shortcut**, and "Hey Siri, keep
 | Windows | `%APPDATA%\alm\aliases.json` |
 | Saved scripts | `scripts/` next to the store |
 | Script data | `<id>/` next to the store, passed to the script as `$ALM_SCRIPT_HOME` |
+| Proxy links and certificates | `proxy/` next to the store |
 | Override | `ALM_FILE=/path/to/aliases.json` |
 
 It's plain, sorted JSON, so you can keep it in your dotfiles repo.

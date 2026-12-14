@@ -106,7 +106,7 @@ expect "dbstudio commands" "up down join leave auto dbs status logs open" "$(c d
 expect "join offers containers and networks" "shop-db-1 shop_default" "$(c dbstudio '' join)"
 expect "join flags" "--all --host= --help" "$(c dbstudio - join)"
 expect "auto values" "on off" "$(c dbstudio '' auto)"
-expect "dbstudio --help" "dbstudio — Drizzle Gateway (multi-database Drizzle Studio) at http://db.localhost" "$(alm run dbstudio --help | head -n 1)"
+expect "dbstudio --help" "dbstudio — Drizzle Gateway (multi-database Drizzle Studio) at https://studio.db" "$(alm run dbstudio --help | head -n 1)"
 expect "join needs a name" "dbstudio: usage: dbstudio join <container|network…> | --all" "$(alm run dbstudio join 2>&1)"
 
 # --- ff: find by part of a name, then cd / print the path -----------------

@@ -5,7 +5,7 @@ Each example is a plain shell script you can save as an alias with `alm script`.
 | Example | What it does |
 | --- | --- |
 | [`colima/colima.sh`](colima/colima.sh) | Resize the [Colima](https://github.com/abiosoft/colima) VM's CPUs, memory and disk, with a saved base config you can reset to |
-| [`dbstudio/dbstudio.sh`](dbstudio/dbstudio.sh) | Run [Drizzle Gateway](https://orm.drizzle.team/drizzle-studio/overview) at `http://db.localhost` and add every Postgres/MySQL database in your Docker containers to it automatically |
+| [`dbstudio/dbstudio.sh`](dbstudio/dbstudio.sh) | Run [Drizzle Gateway](https://orm.drizzle.team/drizzle-studio/overview) at `https://studio.db` and add every Postgres/MySQL database in your Docker containers to it automatically |
 | [`ff/ff.sh`](ff/ff.sh) | Find a file or folder by part of its name, then `cd` to it, print its full path, or open it |
 | [`serve/serve.sh`](serve/serve.sh) | Run any project (bun/npm/pnpm/yarn, Go, Python, Rust, Deno, a Makefile) or a plain folder in the background on its own port, and list, stop, restart and tail them |
 | [`code-review/code-review.sh`](code-review/code-review.sh) | A local AI pull-request reviewer with a web UI at `http://review.localhost:4985`: reads PRs with your own `gh` login and posts comment-only reviews that say an AI wrote them |
@@ -61,20 +61,19 @@ The folder keeps its name when you rename the alias. It also stays when you remo
 
 ## dbstudio: one Drizzle Studio for every database in Docker
 
-[Drizzle Gateway](https://orm.drizzle.team/drizzle-studio/overview) is a self-hosted Drizzle Studio that can hold many database connections. This script runs it in Docker, serves it at `http://db.localhost`, and fills it in for you. It needs Docker and `curl`; `jq` runs inside the watcher container.
+[Drizzle Gateway](https://orm.drizzle.team/drizzle-studio/overview) is a self-hosted Drizzle Studio that can hold many database connections. This script runs it in Docker, serves it at `https://studio.db` through [`alm proxy`](../README.md#https-names-for-local-servers-alm-proxy) (or `http://localhost:4983` without it), and fills it in for you. It needs Docker and `curl`; `jq` runs inside the watcher container.
 
 ```sh
 alm script examples/dbstudio/dbstudio.sh
-dbstudio            # start the gateway, the proxy and the watcher
-dbstudio open       # http://db.localhost (or http://localhost:4983)
+dbstudio            # start the gateway and the watcher, and link studio.db
+dbstudio open       # https://studio.db (or http://localhost:4983)
 ```
 
-It starts three containers, all with `--restart unless-stopped`:
+It starts two containers, both with `--restart unless-stopped`:
 
 | Container | Does |
 | --- | --- |
 | `dbstudio-gateway` | Drizzle Gateway. Connections are kept in the `dbstudio-data` volume. |
-| `dbstudio-proxy` | Caddy on `127.0.0.1:80`, serving `db.localhost`. Browsers resolve every `*.localhost` name to your machine, so there's no `/etc/hosts` edit. |
 | `dbstudio-watch` | Watches Docker events and links database containers as they start. |
 
 **Linking a container** attaches it to the `dbstudio` network and adds one gateway connection per database inside it, named `container/database`. The user and password come from the container's own environment (`POSTGRES_*`, `MYSQL_*`, `MARIADB_*`, including `*_PASSWORD_FILE` secrets), so you never type them. Your Compose networks aren't touched, so `docker compose down` keeps working.
@@ -87,7 +86,7 @@ dbstudio join --all               # link every running database container
 dbstudio join shop-db-1           # again, to pick up databases created since
 dbstudio leave shop-db-1          # unlink and forget it
 dbstudio auto off                 # stop linking automatically; only joined names are linked
-dbstudio --host=studio.localhost  # serve on another *.localhost name
+dbstudio --host=db.localhost      # serve on another name
 ```
 
 Databases running on your Mac rather than in Docker are reachable from the gateway as `host.docker.internal:<port>`; add those in the UI.
@@ -153,6 +152,7 @@ serve ls                  # NAME  URL  STATUS  UPTIME  MODE  FOLDER  COMMAND
 serve logs web -f         # follow its output
 serve restart web         # same command, same port
 serve stop                # stop what was started from this folder (stop NAME|PORT, stop --all)
+serve . --proxy=app.test  # also at https://app.test (alm proxy); remembered, follows new ports
 ```
 
 It reads the folder to see what it can run:
