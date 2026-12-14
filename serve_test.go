@@ -242,12 +242,15 @@ func gitRepo(t *testing.T) string {
 	run("init", "-q", "-b", "main")
 	writeFiles(t, d, map[string]string{
 		"VERSION": "one",
-		"app.py": `import os, http.server
+		"app.py": `import os, http.server, socketserver
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers(); self.wfile.write(open("VERSION").read().encode())
     def log_message(self, *a): pass
-http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
+# TCPServer, not HTTPServer: HTTPServer looks up the host name first, which
+# takes seconds on some CI machines while the port already listens.
+socketserver.TCPServer.allow_reuse_address = True
+socketserver.TCPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
 `,
 	})
 	run("add", "-A")
@@ -265,7 +268,7 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
 
 func get(t *testing.T, port string) string {
 	t.Helper()
-	c := &http.Client{Timeout: 2 * time.Second}
+	c := &http.Client{Timeout: 5 * time.Second}
 	r, err := c.Get("http://127.0.0.1:" + port)
 	if err != nil {
 		return "error: " + err.Error()
