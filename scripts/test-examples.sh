@@ -130,28 +130,40 @@ ALM_CD_FILE="$tmp/cdfile" alm run ff cd --in "$tmp/tree" ccc bbb.zip 2>/dev/null
 expect "ff cd writes the folder to \$ALM_CD_FILE" "$deep" "$(cat "$tmp/cdfile")"
 expect "ff with several matches and no terminal" "ff: 3 matches; add a word to narrow it down, or use --first" "$(ff path bbb </dev/null)"
 
-# --- serve: detect how to run a folder, then run it in the background -----
+# --- alm serve: detect how to run a folder, then run it in the background --
+export ALM_SERVE_DATA="$tmp/serve-data"
 proj="$tmp/proj-vite"; mkdir -p "$proj" "$tmp/proj-next" "$tmp/proj-go" "$tmp/proj-site/dist" "$tmp/proj-api"
 echo '{"scripts":{"dev":"vite","build":"vite build","preview":"vite preview"}}' > "$proj/package.json"; touch "$proj/bun.lock"
 echo '{"scripts":{"dev":"next dev","build":"next build","start":"next start"}}' > "$tmp/proj-next/package.json"; echo '{}' > "$tmp/proj-next/package-lock.json"
 printf 'module x\n' > "$tmp/proj-go/go.mod"
 echo '<h1>hi</h1>' > "$tmp/proj-site/dist/index.html"
 printf 'fastapi\n' > "$tmp/proj-api/requirements.txt"; echo 'app = None' > "$tmp/proj-api/main.py"
-alm script "$root/examples/serve/serve.sh" >/dev/null
-modes() { alm run serve detect "$1" 2>&1 | awk 'NR > 1 { printf "%s=%s|", $1, $2 " " $3 " " $4 }'; }
-expect "serve commands" "dev start build preview static run detect ls stop restart logs open rm prune" "$(c serve '' | tr ' ' '\n' | grep -v -- '^[-@]' | tr '\n' ' ' | sed 's/ $//')"
+detect() { alm serve detect "$1" 2>&1 | grep -v '^  install '; }
+modes() { detect "$1" | awk 'NR > 1 { printf "%s=%s|", $1, $2 " " $3 " " $4 }'; }
+expect "serve commands" "dev start build preview static docker compose run detect ls stop restart logs open url cd pull rm prune" "$(alm __complete serve plain | grep -v / | tr '\n' ' ' | sed 's/ $//')"
 expect "serve: vite gets --port" "dev=bun run dev|preview=bun run build|" "$(modes "$proj")"
-expect "serve: vite port flag" "bun run dev --port \$PORT --strictPort" "$(alm run serve detect "$proj" 2>&1 | sed -n 's/^ *dev *\(.*\)  —.*/\1/p')"
-expect "serve: next with npm" "npm run dev -- -p \$PORT" "$(alm run serve detect "$tmp/proj-next" 2>&1 | sed -n 's/^ *dev *\(.*\)  —.*/\1/p')"
+expect "serve: vite port flag" "bun run dev --port \$PORT --strictPort" "$(detect "$proj" | sed -n 's/^ *dev *\(.*\)  —.*/\1/p')"
+expect "serve: next with npm" "npm run dev -- -p \$PORT" "$(detect "$tmp/proj-next" | sed -n 's/^ *dev *\(.*\)  —.*/\1/p')"
 expect "serve: go" "dev=go run .|build=go build -o|" "$(modes "$tmp/proj-go")"
-expect "serve: a built site" "static" "$(alm run serve detect "$tmp/proj-site" 2>&1 | awk 'NR == 2 { print $1 }')"
-expect "serve: fastapi" "uvicorn main:app --reload --port \$PORT" "$(alm run serve detect "$tmp/proj-api" 2>&1 | grep -o 'uvicorn main:app --reload --port \$PORT')"
-expect "serve: unknown mode" "serve: no 'start' here. $proj can run: dev preview" "$(alm run serve start "$proj" -y 2>&1 | sed "s|$(cd "$proj" && pwd -P)|$proj|")"
+expect "serve: a built site" "static" "$(detect "$tmp/proj-site" | awk 'NR == 2 { print $1 }')"
+expect "serve: fastapi" "uvicorn main:app --reload --port \$PORT" "$(detect "$tmp/proj-api" | grep -o 'uvicorn main:app --reload --port \$PORT')"
+expect "serve: unknown mode" "alm: no 'start' here. $proj can run: dev preview" "$(alm serve start "$proj" -y 2>&1 | sed "s|$(cd "$proj" && pwd -P)|$proj|")"
 if command -v python3 >/dev/null && command -v lsof >/dev/null; then
-  alm run serve run "$tmp/proj-site" -n web -p 39123 -- python3 -m http.server '$PORT' >/dev/null 2>&1
-  expect "serve run: listens in the background" "web running" "$(alm run serve ls 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
-  alm run serve stop web >/dev/null 2>&1
-  expect "serve stop" "web stopped" "$(alm run serve ls 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
+  alm serve run "$tmp/proj-site" -n web -p 39123 -- python3 -m http.server '$PORT' >/dev/null 2>&1
+  expect "serve run: listens in the background" "web running" "$(alm serve ls 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
+  expect "serve url" "http://localhost:39123" "$(alm serve url web)"
+  alm serve stop web >/dev/null 2>&1
+  expect "serve stop" "web stopped" "$(alm serve ls 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
+fi
+if command -v git >/dev/null && command -v python3 >/dev/null; then
+  repo="$tmp/repo"; mkdir -p "$repo/dist"; echo v1 > "$repo/dist/index.html"
+  (cd "$repo" && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -qm one && git tag v1 \
+    && echo v2 > dist/index.html && git -c user.name=t -c user.email=t@t commit -qam two)
+  alm serve run "file://$repo@v1" -y -p 39124 -- python3 -m http.server '$PORT' -d dist >/dev/null 2>&1
+  expect "serve a repo at a tag" "v1" "$(curl -s localhost:39124/)"
+  expect "serve ls shows the repo and ref" '"source": "file://'"$repo"'@v1",' "$(alm serve ls --json | grep '"source": "file' | sed 's/^ *//')"
+  alm serve rm repo --purge >/dev/null 2>&1
+  expect "serve rm --purge deletes the checkout" "" "$(ls "$ALM_SERVE_DATA/checkouts" 2>/dev/null)"
 fi
 
 exit $fail

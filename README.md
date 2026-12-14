@@ -139,7 +139,7 @@ alm run deploy prod --dry-run            # …and so does alm run
 
 Scripts complete their own arguments in zsh, bash, fish and PowerShell (PowerShell through `alm run`). Declare completions with `# alm:complete` comments, or let alm infer them from `case "$1" in` blocks and `getopts`. Each script also gets its own config folder, `$ALM_SCRIPT_HOME` (`~/.config/alm/<id>/`). Add `# alm:cwd: home` to a script to make that folder its working directory. A script can also change your shell's directory: write the path to `$ALM_CD_FILE` and the shell `cd`s there when the script exits.
 
-See [examples/](examples/) for full walkthroughs (resizing the Colima VM, a Drizzle Studio that registers every database in Docker, `ff`, which finds a file by part of its name and `cd`s to it, and `serve`, which runs any project in the background on its own port) and the completion syntax.
+See [examples/](examples/) for full walkthroughs (resizing the Colima VM, a Drizzle Studio that registers every database in Docker, `ff`, which finds a file by part of its name and `cd`s to it, and the completion syntax.
 
 ## Use it from AI tools (MCP)
 
@@ -163,7 +163,9 @@ For clients configured with JSON (Claude Desktop's `claude_desktop_config.json`,
 | `alm_set`, `alm_script` | create or update an alias, or save a script |
 | `alm_enable`, `alm_disable`, `alm_rename`, `alm_remove` | manage them |
 
-`alm_run` has no terminal, so prompts fail fast instead of hanging, and it stops the whole process tree after a timeout (120 s by default). Your client asks before each tool call as usual. To limit what an AI can do, add a flag: `alm mcp --read-only` offers only `alm_list` and `alm_show`; `alm mcp --no-run` offers everything except `alm_run`.
+`alm_run` has no terminal, so prompts fail fast instead of hanging, and it stops the whole process tree after a timeout (120 s by default). Your client asks before each tool call as usual. To limit what an AI can do, add a flag: `alm mcp --read-only` offers only the tools that read (`alm_list`, `alm_show`, `alm_serve_list`, `alm_proxy_list`); `alm mcp --no-run` offers everything except `alm_run` and `alm_serve_start`, the two that run code.
+
+Besides your aliases, it offers `alm_serve_list`, `alm_serve_start` and `alm_serve_stop`, so an agent can start a folder or a GitHub repo on its own port and tell you the URL, and the `alm_proxy_*` tools.
 
 Changes an AI makes show up in your open shells the next time you run any `alm` command there, or in a new shell.
 
@@ -197,9 +199,71 @@ Shortcuts then asks to add each one; click **Add Shortcut**, and "Hey Siri, keep
 - The first time, turn on **Shortcuts → Settings → Advanced → Allow Running Scripts**.
 - Shortcuts run without a terminal, so commands that need `sudo` or ask questions fail; give them fixed arguments, or allow the specific `sudo` command without a password.
 
+## Run projects and git repos (alm serve)
+
+`alm serve` runs a project, a plain folder or a git repo in the background, each on its own port, and keeps track of them:
+
+```sh
+alm serve                          # work out how to run this folder; asks when there's a choice
+alm serve dev ~/code/web           # the dev server        → http://localhost:42000
+alm serve build ~/code/api         # build, then start     → http://localhost:42001
+alm serve github.com/org/app       # clone it, install its packages, run it
+alm serve github.com/org/app@feat/login        # a branch, alongside the first, on its own port
+alm serve github.com/org/app@v1.4.0            # a tag (or @3f2a9c1, a commit)
+alm serve github.com/org/app@release:latest    # the newest GitHub release
+alm serve https://github.com/org/app/pull/123  # a pull request (or --pr 123)
+alm serve https://github.com/org/mono/tree/main/apps/web   # one folder of a monorepo (or --subdir)
+alm serve . --proxy=app.test       # also at https://app.test (alm proxy); follows new ports
+alm serve ls                       # NAME  URL  STATUS  UPTIME  MODE  SOURCE  COMMAND
+alm serve logs web -f              # follow its output
+alm serve pull app                 # newest commit of its branch; reinstall if needed; restart
+alm serve cd app                   # go to its folder (the checkout, for a repo)
+alm serve stop                     # what was started from here (stop NAME|PORT, stop --all)
+alm serve rm app --purge           # forget it and delete its checkout
+```
+
+**How it runs things.** It reads the folder to see what it can run:
+
+| Folder has | Modes |
+| --- | --- |
+| `package.json` | `dev`, `start`, `build` (build then start), `preview` (build then preview), using bun, pnpm, yarn or npm per the lockfile |
+| `go.mod` | `dev` (`go run .`, or `air` with `.air.toml`), `build` (build, then run the binary) |
+| `manage.py`, FastAPI, Flask, Streamlit, `main.py`/`app.py` | `dev` (and `start` for FastAPI), through `uv run` when the project uses uv |
+| `Cargo.toml`, `deno.json`, Rails/Rack, Laravel or PHP, a `Makefile` with `dev:`/`serve:`, a `Procfile` | `dev` (or `start` for a Procfile `web:` line) |
+| `compose.yaml` | `compose`: `docker compose up`, with every published port moved to a free one on 127.0.0.1 |
+| `Dockerfile` | `docker`: build it, run it with its `EXPOSE`d port on the server's port |
+| `dist/`, `build/`, `out/` with an `index.html`, or nothing else | `static` (`bunx serve`, else `npx serve`, else Python) |
+
+- `alm serve detect` shows what each mode would run, without starting anything.
+- When there's a choice, it asks once and remembers your answer for that folder. `-y` skips the question and takes the first option whose tools are installed.
+- If a tool is missing, it says how to install it; alm never installs a language itself.
+
+**Ports.**
+- Each server gets the first free port from 42000 (set `SERVE_PORT_BASE` to start elsewhere).
+- The port is passed as `$PORT`, plus a flag for tools that ignore it: `--port` for vite, astro, nuxt, angular and wrangler, `-p` for next, `-l` for serve. A server that picks its own port anyway is found by the port it really listens on.
+- A port given with `-p` is remembered for that folder and mode. A restarted server keeps its port.
+- Two branches of one repo each get their own port. So do two copies of one compose stack: their databases' ports move too.
+- A server that hard-codes a port and finds it taken stops with a message naming the server that holds it.
+
+**Repos.**
+- Each repo is cloned once, to `~/.local/share/alm/serve/src`. Every branch, tag or pull request you run gets its own checkout, with its own packages.
+- Addresses can be `github.com/…`, `https://…`, `git@host:org/repo`, `file://…`, on GitHub, GitLab, Codeberg or any other git host. Private repos use your git credentials (`gh auth setup-git` for GitHub).
+- On a repo's first run, alm shows the ref, the install command and the run command, and asks before running anything; `-y` goes ahead without asking.
+- Packages are installed on the first run and whenever a lockfile changes. `--no-install` skips this; `--install` does it for a plain folder too.
+- A `.env.example` is copied to `.env` when there's no `.env`. `-e KEY=VALUE` and `--env-file FILE` are remembered for that server.
+- `alm serve pull NAME` moves a branch or `release:latest` checkout forward and restarts it. Tags and commits stay pinned; `--ref` switches to another.
+- `--sandbox` runs code you haven't read in a container (Docker): only its folder is mounted, and only its port is published.
+
+**Managing servers.**
+- Servers run in a process group of their own, so `stop` takes down the whole tree, and they keep running after you close the terminal.
+- Starting the same folder and mode twice points you at the running one; `--dup` starts another copy.
+- State and logs live in `~/.config/alm/serve`.
+- `alm serve` runs servers on macOS and Linux; on Windows only `alm serve detect` works so far.
+- If you used the old `serve.sh` example script, your `serve` alias now runs `alm serve`. Running servers carry on.
+
 ## HTTPS names for local servers (alm proxy)
 
-`alm proxy` gives a local server a name like `https://pr.git`, with a certificate your browser trusts. It can point at a [`serve`](examples/README.md#serve-run-projects-in-the-background-each-on-its-own-port) instance, a Docker container or a port:
+`alm proxy` gives a local server a name like `https://pr.git`, with a certificate your browser trusts. It can point at an [`alm serve`](#run-projects-and-git-repos-alm-serve) server, a Docker container or a port:
 
 ```sh
 alm proxy prm pr.git                       # the serve instance "prm" (the source is guessed)
@@ -211,8 +275,8 @@ alm proxy rm app.test
 alm proxy open pr.git
 ```
 
-- **Links are remembered**, in `~/.config/alm/proxy/routes.json`. Each request looks up where the source is now, so a serve instance restarted on another port, or a recreated container, keeps working. While it's down the name shows a page that reloads itself when it's back. A serve link is removed with `serve rm`, or `alm proxy rm`.
-- **`serve` can link as it starts**: `serve . --proxy=app.test --port=12345`. The name is kept with the instance and shown in `serve ls`.
+- **Links are remembered**, in `~/.config/alm/proxy/routes.json`. Each request looks up where the source is now, so a serve instance restarted on another port, or a recreated container, keeps working. While it's down the name shows a page that reloads itself when it's back. A serve link is removed with `alm serve rm`, or `alm proxy rm`.
+- **`alm serve` can link as it starts**: `alm serve . --proxy=app.test --port=12345`. The name is kept with the server and shown in `alm serve ls`.
 - **Setup happens on first use.**
   - alm makes a local certificate authority and adds it to your login keychain. macOS asks for your password once.
   - Names ending in `.localhost` need nothing else. Any other made-up ending (`.git`, `.db`, `.test`) is pointed at alm's DNS (127.0.0.1:5354) in `/etc/resolver`, once per ending, after a macOS password dialog. New names in that ending then work without asking.
@@ -232,6 +296,8 @@ alm proxy open pr.git
 | Saved scripts | `scripts/` next to the store |
 | Script data | `<id>/` next to the store, passed to the script as `$ALM_SCRIPT_HOME` |
 | Proxy links and certificates | `proxy/` next to the store |
+| Servers (`alm serve`): state and logs | `serve/` next to the store |
+| Repo clones and checkouts | `$XDG_DATA_HOME/alm/serve`, default `~/.local/share/alm/serve` |
 | Override | `ALM_FILE=/path/to/aliases.json` |
 
 It's plain, sorted JSON, so you can keep it in your dotfiles repo.

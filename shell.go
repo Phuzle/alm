@@ -159,7 +159,7 @@ _alm_reload() {
 alm() {
   # A script can cd this shell by writing a directory to $ALM_CD_FILE.
   local _cd= _dir _rc
-  case "$1" in (@run@) _cd=$(command mktemp "${TMPDIR:-/tmp}/alm-cd.XXXXXX" 2>/dev/null) ;; esac
+  case "$1" in (@run@|@serve@) _cd=$(command mktemp "${TMPDIR:-/tmp}/alm-cd.XXXXXX" 2>/dev/null) ;; esac
   ALM_WRAPPED=1 ALM_CD_FILE=$_cd command alm "$@"
   _rc=$?
   if [[ -n $_cd ]]; then
@@ -261,6 +261,10 @@ _alm() {
     (@rm@)
       items=(${(f)"$(command alm __complete all zsh 2>/dev/null)"})
       _describe -t aliases 'alias' items ;;
+    (@serve@)
+      items=(${(f)"$(command alm __complete serve zsh ${words[3]} 2>/dev/null)"})
+      (( CURRENT == 2 || CURRENT == 3 )) && _describe -t serve 'serve' items
+      _files -/ ;;
     (@proxy@)
       items=(${(f)"$(command alm __complete proxy zsh ${words[3]} 2>/dev/null)"})
       (( CURRENT == 2 || CURRENT == 3 )) && _describe -t proxy 'proxy' items ;;
@@ -319,7 +323,7 @@ _alm_reload() {
 alm() {
   # A script can cd this shell by writing a directory to $ALM_CD_FILE.
   local _cd= _dir _rc
-  case "$1" in @run@) _cd=$(command mktemp "${TMPDIR:-/tmp}/alm-cd.XXXXXX" 2>/dev/null) ;; esac
+  case "$1" in @run@|@serve@) _cd=$(command mktemp "${TMPDIR:-/tmp}/alm-cd.XXXXXX" 2>/dev/null) ;; esac
   ALM_WRAPPED=1 ALM_CD_FILE=$_cd command alm "$@"
   _rc=$?
   if [ -n "$_cd" ]; then
@@ -377,6 +381,8 @@ _alm_complete() {
       @disable@) words="$(command alm __complete active 2>/dev/null)" ;;
       @enable@) words="$(command alm __complete disabled 2>/dev/null)" ;;
       @rm@) words="$(command alm __complete all 2>/dev/null)" ;;
+      @serve@) [ "$COMP_CWORD" -le 3 ] && words="$(command alm __complete serve plain "${COMP_WORDS[2]}" 2>/dev/null)"
+        COMPREPLY=( $(compgen -d -W "$words" -- "$cur") ); return ;;
       @proxy@) [ "$COMP_CWORD" -le 3 ] && words="$(command alm __complete proxy plain "${COMP_WORDS[2]}" 2>/dev/null)" ;;
       @show@|@rename@|@shortcuts@) [ "$COMP_CWORD" -eq 2 ] && words="$(command alm __complete all 2>/dev/null)" ;;
       init|completion) [ "$COMP_CWORD" -eq 2 ] && words="zsh bash fish" ;;
@@ -407,7 +413,7 @@ function alm
   set -lx ALM_WRAPPED 1
   # A script can cd this shell by writing a directory to $ALM_CD_FILE.
   set -lx ALM_CD_FILE ''
-  if contains -- "$argv[1]" @run@
+  if contains -- "$argv[1]" @run@ @serve@
     set ALM_CD_FILE (command mktemp 2>/dev/null)
   end
   command alm $argv
@@ -474,6 +480,7 @@ complete -c alm -n '__fish_seen_subcommand_from @ls@' -l json -d 'print JSON'
 complete -c alm -n '__fish_seen_subcommand_from @disable@' -a '(command alm __complete active fish)'
 complete -c alm -n '__fish_seen_subcommand_from @enable@' -a '(command alm __complete disabled fish)'
 complete -c alm -n '__fish_seen_subcommand_from @rm@ @show@ @rename@ @shortcuts@' -a '(command alm __complete all fish)'
+complete -c alm -n '__fish_seen_subcommand_from @serve@' -a '(command alm __complete serve fish (commandline -opc)[3])'
 complete -c alm -n '__fish_seen_subcommand_from @proxy@' -f -a '(command alm __complete proxy fish (commandline -opc)[3])'
 complete -c alm -n '__fish_seen_subcommand_from init completion' -a 'zsh bash fish'
 complete -c alm -n '__fish_seen_subcommand_from export' -a 'zsh bash fish json'
@@ -596,6 +603,7 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName 'alm', 'al
       '^(@enable@)$' { $kind = 'disabled' }
       '^(@rm@)$' { $kind = 'all' }
       '^(@show@|@rename@|@shortcuts@)$' { if ($idx -eq 2) { $kind = 'all' } }
+      '^(@serve@)$' { if ($idx -le 3) { $kind = 'serve' } }
       '^(@proxy@)$' { if ($idx -le 3) { $kind = 'proxy' } }
       '^(init|completion)$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell' } }
       '^export$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell', 'json' } }

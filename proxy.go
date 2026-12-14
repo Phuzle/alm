@@ -82,13 +82,7 @@ func proxyDir() (string, error) {
 	return d, os.MkdirAll(d, 0o700)
 }
 
-func serveInstancesDir() string {
-	if d := os.Getenv("ALM_PROXY_SERVE_DIR"); d != "" {
-		return d
-	}
-	d, _ := almDir()
-	return filepath.Join(d, "serve", "instances")
-}
+func serveInstancesDir() string { return serveInstDir() }
 
 func loadProxyState() (*proxyState, error) {
 	d, err := proxyDir()

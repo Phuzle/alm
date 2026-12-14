@@ -7,7 +7,6 @@ Each example is a plain shell script you can save as an alias with `alm script`.
 | [`colima/colima.sh`](colima/colima.sh) | Resize the [Colima](https://github.com/abiosoft/colima) VM's CPUs, memory and disk, with a saved base config you can reset to |
 | [`dbstudio/dbstudio.sh`](dbstudio/dbstudio.sh) | Run [Drizzle Gateway](https://orm.drizzle.team/drizzle-studio/overview) at `https://studio.db` and add every Postgres/MySQL database in your Docker containers to it automatically |
 | [`ff/ff.sh`](ff/ff.sh) | Find a file or folder by part of its name, then `cd` to it, print its full path, or open it |
-| [`serve/serve.sh`](serve/serve.sh) | Run any project (bun/npm/pnpm/yarn, Go, Python, Rust, Deno, a Makefile) or a plain folder in the background on its own port, and list, stop, restart and tail them |
 | [`code-review/code-review.sh`](code-review/code-review.sh) | A local AI pull-request reviewer with a web UI at `http://review.localhost:4985`: reads PRs with your own `gh` login and posts comment-only reviews that say an AI wrote them |
 
 ## Colima: resize the VM, then reset it
@@ -133,41 +132,6 @@ ff '*.zip' --in ~/Downloads
 With several matches it asks which one, with [fzf](https://github.com/junegunn/fzf) when it is installed and a numbered menu otherwise; `--first` takes the best match. On macOS it asks Spotlight first, which is instant, and falls back to `find` for anything Spotlight doesn't index, such as hidden folders. It skips `node_modules`, `.git`, `Library` and caches unless you pass `--all`.
 
 `ff cd` moves your shell, which a script normally can't do. It writes the folder to `$ALM_CD_FILE`, and alm's shell integration changes directory once the script exits (see below). `cd "$(ff path bbb.zip)"` works anywhere.
-
-## serve: run projects in the background, each on its own port
-
-```sh
-alm script examples/serve/serve.sh
-```
-
-```sh
-serve                     # work out how to run this folder; asks when there's a choice
-serve dev ~/code/web      # the dev server        → http://localhost:42000
-serve build ~/code/api    # build, then start     → http://localhost:42001
-serve dev ~/code/web -p 45000   # this port, and from now on whenever this folder runs in dev mode
-serve dev ~/code/web --dup      # a second copy alongside the first
-serve static ./dist       # just the files (bunx serve)
-serve run -- python3 -m http.server '$PORT'   # anything else; $PORT holds the port
-serve ls                  # NAME  URL  STATUS  UPTIME  MODE  FOLDER  COMMAND
-serve logs web -f         # follow its output
-serve restart web         # same command, same port
-serve stop                # stop what was started from this folder (stop NAME|PORT, stop --all)
-serve . --proxy=app.test  # also at https://app.test (alm proxy); remembered, follows new ports
-```
-
-It reads the folder to see what it can run:
-
-| Folder has | Modes |
-| --- | --- |
-| `package.json` | `dev`, `start`, `build` (build then start), `preview` (build then preview), using bun, pnpm, yarn or npm per the lockfile |
-| `go.mod` | `dev` (`go run .`, or `air` with `.air.toml`), `build` (build, then run the binary) |
-| `manage.py`, FastAPI, Flask, Streamlit, `main.py`/`app.py` | `dev` (and `start` for FastAPI), through `uv run` when the project uses uv |
-| `Cargo.toml`, `deno.json`, a `Makefile` with `dev:`/`serve:` | `dev` (and `build` for Cargo) |
-| `dist/`, `build/`, `out/` with an `index.html`, or nothing else | `static` (`bunx serve`, else `npx serve`, else Python) |
-
-`serve detect` shows what each mode would run without starting anything. When there's a choice, it asks once and remembers your answer as the default for that folder; `-y` skips the question.
-
-Each server gets the first free port from 42000, so it stays clear of the usual 3000/5173/8080 (set `SERVE_PORT_BASE` to start elsewhere). A port you give with `-p` is remembered for that folder and mode, and used again next time when it is free; a restarted server keeps its port too. The port is passed as `$PORT` and, for tools that ignore it, as a flag: `--port` for vite, astro, nuxt, angular and wrangler, `-p` for next, `-l` for serve. A server that picks its own port anyway is found by the port it really listens on. Servers run in their own process group, so `stop` takes down the whole tree (`go run`'s child binary, a dev server's workers), and they keep running after you close the terminal. Starting the same folder and mode twice points you at the running one instead; add `--dup` (`-d`) to start another copy on its own port.
 
 ## Writing your own
 

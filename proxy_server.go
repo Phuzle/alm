@@ -238,7 +238,7 @@ func (p *proxyServer) handler(isTLS bool) http.Handler {
 func startHint(r proxyRoute) string {
 	switch r.Source {
 	case "serve":
-		return "Start it with <code>alm run serve restart " + html.EscapeString(r.Target) + "</code>. This page reloads when it's back."
+		return "Start it with <code>alm serve restart " + html.EscapeString(r.Target) + "</code>. This page reloads when it's back."
 	case "docker":
 		return "Start it with <code>docker start " + html.EscapeString(strings.SplitN(r.Target, ":", 2)[0]) + "</code>. This page reloads when it's back."
 	}

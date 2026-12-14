@@ -274,6 +274,72 @@ func mcpTools(o mcpOptions) []*mcpTool {
 			run:         func(a map[string]any) (string, error) { return mcpNames(a, "rm") }, writes: true,
 		},
 		{
+			Name: "alm_serve_list", Title: "List servers",
+			Description: "List the servers `alm serve` runs in the background: name, URL, status, mode, port, and where each comes from (a folder, or a git repo and ref).",
+			InputSchema: schema(nil, map[string]any{}),
+			Annotations: ro, run: func(map[string]any) (string, error) { return almChange("serve", "ls", "--json") },
+		},
+		{
+			Name: "alm_serve_start", Title: "Start a server",
+			Description: "Run a project in the background on its own port: `alm serve [MODE] TARGET -y`. target is a folder, or a git repo such as github.com/ORG/REPO (cloned into a folder of its own, packages installed). It works out the runtime (bun, npm, pnpm, Python, Go, Rust, Ruby, PHP, Docker, compose, a Makefile) and returns the URL. Running a repo runs its code on the user's machine; pass sandbox to run it in a container instead.",
+			InputSchema: schema([]string{"target"}, map[string]any{
+				"target":  str("A folder path, or a git repo address (github.com/ORG/REPO, https://…, git@…)"),
+				"mode":    map[string]any{"type": "string", "enum": []string{"dev", "start", "build", "preview", "static", "docker", "compose"}, "description": "How to run it (default: the best fit)"},
+				"ref":     str("For a repo: a branch, tag, commit, release:latest, release:TAG or pr:N"),
+				"name":    str("Name for the server (default: the folder's or repo's name)"),
+				"port":    str("Port to use (default: a free one from 42000)"),
+				"proxy":   str("Also serve it at this hostname through alm proxy, such as app.localhost"),
+				"subdir":  str("For a repo: the folder inside it to run"),
+				"sandbox": map[string]any{"type": "boolean", "description": "Run it in a Docker container with only its folder mounted"},
+			}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true},
+			run: func(a map[string]any) (string, error) {
+				args := []string{"serve"}
+				if m := argString(a, "mode"); m != "" {
+					args = append(args, m)
+				}
+				for _, f := range []string{"ref", "name", "port", "proxy", "subdir"} {
+					if v := argString(a, f); v != "" {
+						args = append(args, "--"+f+"="+v)
+					}
+				}
+				if b, _ := a["sandbox"].(bool); b {
+					args = append(args, "--sandbox")
+				}
+				return almChange(append(args, "-y", argString(a, "target"))...)
+			},
+			runs: true,
+		},
+		{
+			Name: "alm_serve_stop", Title: "Stop servers",
+			Description: "Stop servers that `alm serve` runs, by name or port. forget also removes them from the list (and unlinks their proxy names).",
+			InputSchema: schema([]string{"names"}, map[string]any{
+				"names":  strs("Server names or ports"),
+				"forget": map[string]any{"type": "boolean", "description": "Also forget them (alm serve rm)"},
+			}),
+			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
+			run: func(a map[string]any) (string, error) {
+				names, err := argStrings(a, "names")
+				if err != nil || len(names) == 0 {
+					return "", errors.New("names is required")
+				}
+				var out []string
+				for _, n := range names {
+					verb := "stop"
+					if b, _ := a["forget"].(bool); b {
+						verb = "rm"
+					}
+					o, err := almChange("serve", verb, n)
+					if err != nil {
+						return strings.Join(out, "\n"), err
+					}
+					out = append(out, o)
+				}
+				return strings.Join(out, "\n"), nil
+			},
+			writes: true,
+		},
+		{
 			Name: "alm_proxy_list", Title: "List proxy links",
 			Description: "List the hostnames `alm proxy` serves (like https://pr.git), what each points at (a serve instance, a Docker container or a port), where that is now, and whether it answers.",
 			InputSchema: schema(nil, map[string]any{}),
