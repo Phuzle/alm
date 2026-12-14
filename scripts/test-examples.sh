@@ -149,7 +149,7 @@ expect "serve: a built site" "static" "$(detect "$tmp/proj-site" | awk 'NR == 2 
 expect "serve: fastapi" "uvicorn main:app --reload --port \$PORT" "$(detect "$tmp/proj-api" | grep -o 'uvicorn main:app --reload --port \$PORT')"
 expect "serve: unknown mode" "alm: no 'start' here. $proj can run: dev preview" "$(alm serve start "$proj" -y 2>&1 | sed "s|$(cd "$proj" && pwd -P)|$proj|")"
 if command -v python3 >/dev/null && command -v lsof >/dev/null; then
-  alm serve run "$tmp/proj-site" -n web -p 39123 -- python3 -m http.server '$PORT' >/dev/null 2>&1
+  alm serve run "$tmp/proj-site" -n web -p 39123 -- python3 -m http.server '$PORT' --bind 127.0.0.1 >/dev/null 2>&1
   expect "serve run: listens in the background" "web running" "$(alm serve ls 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
   expect "serve url" "http://localhost:39123" "$(alm serve url web)"
   alm serve stop web >/dev/null 2>&1
@@ -159,7 +159,7 @@ if command -v git >/dev/null && command -v python3 >/dev/null; then
   repo="$tmp/repo"; mkdir -p "$repo/dist"; echo v1 > "$repo/dist/index.html"
   (cd "$repo" && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -qm one && git tag v1 \
     && echo v2 > dist/index.html && git -c user.name=t -c user.email=t@t commit -qam two)
-  alm serve run "file://$repo@v1" -y -p 39124 -- python3 -m http.server '$PORT' -d dist >/dev/null 2>&1
+  alm serve run "file://$repo@v1" -y -p 39124 -- python3 -m http.server '$PORT' --bind 127.0.0.1 -d dist >/dev/null 2>&1
   expect "serve a repo at a tag" "v1" "$(curl -s localhost:39124/)"
   expect "serve ls shows the repo and ref" '"source": "file://'"$repo"'@v1",' "$(alm serve ls --json | grep '"source": "file' | sed 's/^ *//')"
   alm serve rm repo --purge >/dev/null 2>&1
