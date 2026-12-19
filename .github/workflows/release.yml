@@ -77,3 +77,18 @@ jobs:
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "chore(release): package manifests for ${{ steps.tag.outputs.tag }}"
           git push origin main
+
+      - name: Publish to shivamdevs/homebrew-tap
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          if [ -z "$TAP_DEPLOY_KEY" ]; then
+            echo "::warning::TAP_DEPLOY_KEY isn't set, so shivamdevs/homebrew-tap wasn't updated"
+            exit 0
+          fi
+          key="$RUNNER_TEMP/tap_key"
+          printf '%s\n' "$TAP_DEPLOY_KEY" > "$key"
+          chmod 600 "$key"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone -q --depth 1 git@github.com:shivamdevs/homebrew-tap.git "$RUNNER_TEMP/tap"
+          "$RUNNER_TEMP/tap/scripts/publish.sh" Formula/alm.rb Formula/alm.rb "alm ${{ steps.tag.outputs.tag }}"

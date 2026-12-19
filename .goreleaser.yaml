@@ -52,7 +52,7 @@ release:
     ## Install
     ```sh
     # macOS / Linux (Homebrew)
-    brew tap shivamdevs/alm https://github.com/shivamdevs/alm && brew install alm
+    brew install shivamdevs/tap/alm
     # Windows (Scoop)
     scoop bucket add alm https://github.com/shivamdevs/alm; scoop install alm
     # Any Unix, no package manager

@@ -28,7 +28,7 @@ It can also save **whole shell scripts** as aliases. You can run them from anywh
 
 | Platform | Command |
 | --- | --- |
-| macOS / Linux (Homebrew) | `brew tap shivamdevs/alm https://github.com/shivamdevs/alm && brew install alm` |
+| macOS / Linux (Homebrew) | `brew install shivamdevs/tap/alm` |
 | Windows (Scoop) | `scoop bucket add alm https://github.com/shivamdevs/alm; scoop install alm` |
 | macOS / Linux / FreeBSD (script) | `curl -fsSL https://raw.githubusercontent.com/shivamdevs/alm/main/install.sh \| sh` |
 | Windows (script) | `irm https://raw.githubusercontent.com/shivamdevs/alm/main/install.ps1 \| iex` |
@@ -316,7 +316,8 @@ Go to **Actions → Release → Run workflow** and pick `patch`, `minor` or `maj
 
 1. builds binaries for every OS and architecture with [GoReleaser](https://goreleaser.com), along with `.deb`, `.rpm` and `.apk` packages and checksums,
 2. publishes a GitHub Release, and
-3. commits the updated Homebrew formula (`Formula/alm.rb`) and Scoop manifest (`bucket/alm.json`) to `main`.
+3. commits the updated Homebrew formula (`Formula/alm.rb`) and Scoop manifest (`bucket/alm.json`) to `main`, and
+4. publishes the formula to [shivamdevs/homebrew-tap](https://github.com/shivamdevs/homebrew-tap) (needs the `TAP_DEPLOY_KEY` secret).
 
 ## License
 
