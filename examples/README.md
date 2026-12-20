@@ -6,6 +6,7 @@ Each example is a plain shell script you can save as an alias with `alm script`.
 | --- | --- |
 | [`colima/colima.sh`](colima/colima.sh) | Resize the [Colima](https://github.com/abiosoft/colima) VM's CPUs, memory and disk, with a saved base config you can reset to |
 | [`dbstudio/dbstudio.sh`](dbstudio/dbstudio.sh) | Run [Drizzle Gateway](https://orm.drizzle.team/drizzle-studio/overview) at `https://studio.db` and add every Postgres/MySQL database in your Docker containers to it automatically |
+| [`copypath/copypath.sh`](copypath/copypath.sh) | Copy the path of whatever is selected in Finder (right-click → Quick Actions → Copy Path, or ⌃⌥⌘C) as `~/Downloads/data.csv`, quoted when it has spaces |
 | [`ff/ff.sh`](ff/ff.sh) | Find a file or folder by part of its name, then `cd` to it, print its full path, or open it |
 | [`code-review/code-review.sh`](code-review/code-review.sh) | A local AI pull-request reviewer with a web UI at `http://review.localhost:4985`: reads PRs with your own `gh` login and posts comment-only reviews that say an AI wrote them |
 
@@ -108,6 +109,35 @@ Pick a PR from the lists (review requested, yours, involved) or paste a link, cl
 Settings, keys and past reviews live in `~/.config/alm/code-review` (the key file is readable only by you). The server only answers requests addressed to `review.localhost`, `localhost` or `127.0.0.1`.
 
 For workspaces, GitLab, local git, GitHub Apps and bundled reviews, see [corev](https://github.com/shivamdevs/corev), which grew out of this script.
+
+## copypath: copy a file's path from Finder
+
+Right-click `data.csv` in Downloads, choose **Quick Actions → Copy Path**, and `~/Downloads/data.csv` is on the clipboard.
+
+```sh
+alm script examples/copypath/copypath.sh
+alm set cpath "alm run copypath"   # optional short name
+copypath install                   # adds the Quick Action and ⌃⌥⌘C
+```
+
+- **Right-click → Quick Actions → Copy Path** copies the selected files and folders, one per line.
+- **⌃⌥⌘C** in Finder copies the selection, or the open folder's path when nothing is selected. Use `copypath install --key=^~@p` for other keys (`^` control, `~` option, `@` command, `$` shift), or `--key=none`.
+- **`copypath toolbar`** makes a small app you ⌘-drag into Finder's toolbar: one click copies the open folder's path.
+- A notification shows what was copied. The first time, macOS asks to let it control Finder: allow it.
+
+Paths inside your home folder are written with `~`. Names with spaces or quotes are shell-quoted, so the path pastes straight into a terminal:
+
+```sh
+copypath data.csv            # ~/Downloads/data.csv
+copypath "my file.csv"       # ~/Downloads/'my file.csv'
+copypath --full data.csv     # /Users/you/Downloads/data.csv
+copypath --raw "my file.csv" # ~/Downloads/my file.csv
+copypath --cd data.csv       # cd ~/Downloads
+copypath --json a b          # ["/Users/you/Downloads/a","/Users/you/Downloads/b"]
+copypath                     # what's selected in Finder (or its open folder)
+```
+
+`--print` prints without touching the clipboard. `copypath status` shows what's installed, and `copypath uninstall` removes the Quick Actions, the shortcut and the toolbar app. The Quick Actions run a copy of the script kept in `$ALM_SCRIPT_HOME`, so they keep working however you saved it; run `copypath install` again after changing the script.
 
 ## ff: find a file or folder, then go to it
 

@@ -139,7 +139,7 @@ alm run deploy prod --dry-run            # …and so does alm run
 
 Scripts complete their own arguments in zsh, bash, fish and PowerShell (PowerShell through `alm run`). Declare completions with `# alm:complete` comments, or let alm infer them from `case "$1" in` blocks and `getopts`. Each script also gets its own config folder, `$ALM_SCRIPT_HOME` (`~/.config/alm/<id>/`). Add `# alm:cwd: home` to a script to make that folder its working directory. A script can also change your shell's directory: write the path to `$ALM_CD_FILE` and the shell `cd`s there when the script exits.
 
-See [examples/](examples/) for full walkthroughs (resizing the Colima VM, a Drizzle Studio that registers every database in Docker, `ff`, which finds a file by part of its name and `cd`s to it, and the completion syntax.
+See [examples/](examples/) for full walkthroughs (resizing the Colima VM, a Drizzle Studio that registers every database in Docker, `ff`, which finds a file by part of its name and `cd`s to it, `copypath`, which copies a Finder selection's path from the right-click menu, and the completion syntax.
 
 ## Use it from AI tools (MCP)
 

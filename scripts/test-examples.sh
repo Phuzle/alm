@@ -130,6 +130,31 @@ ALM_CD_FILE="$tmp/cdfile" alm run ff cd --in "$tmp/tree" ccc bbb.zip 2>/dev/null
 expect "ff cd writes the folder to \$ALM_CD_FILE" "$deep" "$(cat "$tmp/cdfile")"
 expect "ff with several matches and no terminal" "ff: 3 matches; add a word to narrow it down, or use --first" "$(ff path bbb </dev/null)"
 
+# --- copypath: copy paths in ~/ form, shell-quoted when needed -------------
+mkdir -p "$tmp/home/Downloads/my dir"
+home=$(cd "$tmp/home" && pwd)
+touch "$home/Downloads/data.csv" "$home/Downloads/it's here.txt" "$home/Downloads/my dir/a b.md"
+alm script "$root/examples/copypath/copypath.sh" >/dev/null
+cp_() { (cd "$home/Downloads" && HOME="$home" alm run copypath --print "$@" 2>&1); }
+expect "copypath commands" "install uninstall toolbar status @files" "$(c copypath '')"
+expect "copypath install flags" "--key=^~@c --key=none" "$(c copypath - install | cut -d' ' -f1-2)"
+expect "copypath ~ form" "~/Downloads/data.csv" "$(cp_ data.csv)"
+expect "copypath --full" "$home/Downloads/data.csv" "$(cp_ --full data.csv)"
+expect "copypath quotes spaces" "~/'Downloads/my dir/a b.md'" "$(cp_ 'my dir/a b.md')"
+expect "copypath quotes apostrophes" "~/'Downloads/it'\''s here.txt'" "$(cp_ "it's here.txt")"
+expect "copypath --raw" "~/Downloads/it's here.txt" "$(cp_ --raw "it's here.txt")"
+expect "copypath output pastes into a shell" "$home/Downloads/it's here.txt" "$(cd / && HOME="$home" sh -c "ls -d $(cp_ "it's here.txt")")"
+expect "copypath folder, trailing slash" "~/'Downloads/my dir'" "$(cp_ 'my dir/')"
+expect "copypath home itself" "~" "$(cp_ ..)"
+expect "copypath outside home" "/" "$(cp_ /)"
+expect "copypath resolves .." "~/Downloads/data.csv" "$(cp_ '../Downloads/./data.csv')"
+expect "copypath --cd uses a file's folder" "cd ~/'Downloads/my dir'" "$(cp_ --cd 'my dir/a b.md')"
+expect "copypath --line" "~/Downloads/data.csv ~/'Downloads/my dir'" "$(cp_ --line data.csv 'my dir')"
+expect "copypath one per line" "2" "$(cp_ data.csv 'my dir' | wc -l | tr -d ' ')"
+expect "copypath --json" "[\"$home/Downloads/data.csv\",\"$home/Downloads/it's here.txt\"]" "$(cp_ --json data.csv "it's here.txt")"
+expect "copypath missing file" "copypath: no such file or folder: nope" "$(cp_ nope)"
+expect "copypath unknown option" "copypath: unknown option '--bogus' (see --help)" "$(cp_ --bogus)"
+
 # --- alm serve: detect how to run a folder, then run it in the background --
 export ALM_SERVE_DATA="$tmp/serve-data"
 proj="$tmp/proj-vite"; mkdir -p "$proj" "$tmp/proj-next" "$tmp/proj-go" "$tmp/proj-site/dist" "$tmp/proj-api"
