@@ -7,6 +7,9 @@
 #   colima-power reset                       # back to the base config
 #   colima-power                             # show current vs base
 #
+# alm:name: colima-power
+# alm:os: darwin linux
+# alm:needs: colima
 # Completions for alm (tab-complete commands, flags and their values):
 # alm:complete: status[Show current resources and the base config] default[Save or show the base config] set[Temporarily resize the VM] reset[Restart with the base config] --profile=[Colima profile] --dry-run[Print commands, change nothing] --help[Show help]
 # alm:complete default: -m=[Memory in GiB] -d=[Disk in GiB] -v=[vCPUs]

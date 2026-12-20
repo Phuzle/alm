@@ -2,6 +2,8 @@
 
 Each example is a plain shell script you can save as an alias with `alm script`. Each one comes with its own tab completions.
 
+To pick some from a list and save them in one go, run `alm install` (or `alm install ff copypath`). It fetches them from `main`, so you don't need a copy of this repo.
+
 | Example | What it does |
 | --- | --- |
 | [`colima/colima.sh`](colima/colima.sh) | Resize the [Colima](https://github.com/abiosoft/colima) VM's CPUs, memory and disk, with a saved base config you can reset to |
@@ -180,6 +182,19 @@ Scripts normally run in your current directory, so relative paths you pass, like
 ```sh
 # alm:cwd: home
 ```
+
+### Directives for `alm install`
+
+These lines tell `alm install` how to save a script. Put them next to the `# alm:complete` lines:
+
+```sh
+# alm:name: colima-power   # save it under this alias name (default: the folder name)
+# alm:os: darwin linux     # only offer it on these platforms (darwin, linux, windows)
+# alm:setup: install       # run `alm run <name> install` once after saving
+# alm:needs: docker curl   # warn if these commands aren't on PATH
+```
+
+The description shown in the list is the script's first comment line, without a leading `name — `. To add an example to the repo, put it at `examples/<name>/<name>.sh`.
 
 ### Completions
 

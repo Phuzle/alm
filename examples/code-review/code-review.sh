@@ -17,6 +17,7 @@
 # The model is reached with your API key: Anthropic (Claude) by default, or any
 # OpenAI-compatible API (OpenAI, OpenRouter, Gemini, Groq, ...) chosen in Settings.
 #
+# alm:needs: docker gh
 # alm:complete: up[Start the web UI] down[Stop it] key[Store an API key] status[Show the container] logs[Follow server logs] open[Open in browser] --port=[Port to serve on] --gh-user=[gh account to act as] --help
 # alm:complete key: anthropic[Anthropic API key] openai[OpenAI-compatible API key]
 # alm:complete --gh-user: @cmd gh auth status 2>&1 | sed -n 's/.*account \([^ ]*\).*/\1/p'

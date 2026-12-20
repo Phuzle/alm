@@ -139,6 +139,20 @@ alm run deploy prod --dry-run            # …and so does alm run
 
 Scripts complete their own arguments in zsh, bash, fish and PowerShell (PowerShell through `alm run`). Declare completions with `# alm:complete` comments, or let alm infer them from `case "$1" in` blocks and `getopts`. Each script also gets its own config folder, `$ALM_SCRIPT_HOME` (`~/.config/alm/<id>/`). Add `# alm:cwd: home` to a script to make that folder its working directory. A script can also change your shell's directory: write the path to `$ALM_CD_FILE` and the shell `cd`s there when the script exits.
 
+### Install the examples
+
+`alm install` downloads the [examples](examples/) from this repo's `main` branch and lists them. Pick some with ↑/↓ and space, then press enter: each one is saved as a script alias, and any setup step it has runs (for `copypath`, adding the Finder Quick Action).
+
+```sh
+alm install                    # pick from the list (enter alone takes the highlighted one)
+alm install ff dbstudio        # or name them; this also works without a terminal
+alm install --list             # what's there, and what you already have
+alm install colima --as cpw    # save one under another name
+alm install --all --no-setup   # everything for this OS, without the setup steps
+```
+
+The list marks examples you have already (`installed`), ones that changed since you saved them (`update`), and ones for another OS, which can't be picked. Installing again replaces your copy with the latest one. `--ref v0.8.0` fetches a tag or branch instead of `main`, and `--from ./examples` reads a local folder.
+
 See [examples/](examples/) for full walkthroughs (resizing the Colima VM, a Drizzle Studio that registers every database in Docker, `ff`, which finds a file by part of its name and `cd`s to it, `copypath`, which copies a Finder selection's path from the right-click menu, and the completion syntax.
 
 ## Use it from AI tools (MCP)

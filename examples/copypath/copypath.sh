@@ -23,6 +23,8 @@
 # ~/Downloads/'my data.csv'. Finder needs permission to be asked for its selection;
 # macOS asks once.
 #
+# alm:os: darwin
+# alm:setup: install
 # alm:complete: install[Add the Finder Quick Action and shortcut] uninstall[Remove them] toolbar[Make a Finder toolbar button] status[What's installed] --full[Full path, not ~] --raw[No shell quoting] --cd[Copy cd FOLDER] --line[All on one line] --json[JSON array] --print[Print only] --help @files
 # alm:complete install: --key=^~@c --key=none
 set -euo pipefail

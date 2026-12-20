@@ -21,6 +21,7 @@
 # Re-run `dbstudio join <container>` to pick up databases created later.
 # DBs published on your Mac are reachable as host.docker.internal:<port>.
 #
+# alm:needs: docker curl
 # alm:complete: up[Start the gateway and watcher] down[Stop everything] join[Link a container or network] leave[Unlink and forget a container or network] auto[Link databases as they start] dbs[List databases] status[Show containers] logs[Follow gateway and watcher logs] open[Open in browser] --host=[Hostname to serve on] --help
 # alm:complete join: --all[Every running database container] @cmd docker ps --format '{{.Names}}	{{.Image}}' 2>/dev/null | grep -v '^dbstudio-'; docker network ls --format '{{.Name}}	network' 2>/dev/null | grep -Ev '^(bridge|host|none|dbstudio)	'
 # alm:complete leave: --all[Unlink everything] @cmd cat "${ALM_SCRIPT_HOME:-$HOME/.config/alm/dbstudio}/targets" 2>/dev/null; docker network inspect -f '{{range .Containers}}{{.Name}}{{"\n"}}{{end}}' dbstudio 2>/dev/null | grep -v '^dbstudio-'

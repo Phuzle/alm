@@ -44,6 +44,7 @@ func init() {
 		{name: "enable", aliases: []string{"e", "on"}, usage: "enable <name...>", summary: "re-activate a disabled alias", mutating: true, run: cmdToggle(true)},
 		{name: "rm", aliases: []string{"u", "remove", "unset", "del", "delete"}, usage: "rm <name...>", summary: "delete an alias permanently", mutating: true, run: cmdRemove},
 		{name: "rename", aliases: []string{"mv"}, usage: "rename <old> <new>", summary: "rename an alias", mutating: true, run: cmdRename},
+		{name: "install", aliases: []string{"examples"}, usage: "install [example...] [--all] [-l|--list] [--json] [--as <name>] [--no-setup] [-f|--force] [--ref <branch|tag>] [--from <dir|url>]", summary: "pick examples from the alm repo and save them as scripts", mutating: true, run: cmdInstall},
 		{name: "import", usage: "import [file] [--disabled] [--force]", summary: "import existing aliases (e.g. `alias | alm import`)", mutating: true, run: cmdImport},
 		{name: "init", usage: "init <zsh|bash|fish|powershell>", summary: "print shell integration (add to your shell rc)", run: cmdInit},
 		{name: "export", usage: "export <zsh|bash|fish|powershell|json>", summary: "print active aliases as shell code or JSON", run: cmdExport},

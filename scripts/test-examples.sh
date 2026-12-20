@@ -191,4 +191,29 @@ if command -v git >/dev/null && command -v python3 >/dev/null; then
   expect "serve rm --purge deletes the checkout" "" "$(ls "$ALM_SERVE_DATA/checkouts" 2>/dev/null)"
 fi
 
+# --- alm install: pick examples from a folder (or the repo tarball) --------
+ex="$tmp/install-examples"; mkdir -p "$ex/hello" "$ex/other"
+cat > "$ex/hello/hello.sh" <<'EOF'
+#!/bin/sh
+# hello — say hello, and set itself up once
+# alm:name: hi
+# alm:setup: setup --quiet
+# alm:needs: not-a-real-command-xyz
+# alm:complete: setup greet
+case "$1" in
+  setup) echo "set up $2" > "$ALM_SCRIPT_HOME/done" ;;
+  *) echo "hello ${1:-world}" ;;
+esac
+EOF
+printf '#!/bin/sh\n# other: never this OS\n# alm:os: plan9\necho no\n' > "$ex/other/other.sh"
+expect "install --list" "hello hi - Say hello, and set itself up once" \
+  "$(alm install --from "$ex" --list | awk 'NR == 2 { $1 = $1; print }')"
+out=$(alm install --from "$ex" hello 2>&1)
+expect "install runs setup" "set up --quiet" "$(cat "$tmp/alm/hi/done" 2>&1)"
+case "$out" in *"needs not-a-real-command-xyz"*) ok "install warns about missing tools" ;; *) bad "install warns about missing tools" "$out" ;; esac
+expect "installed under alm:name" "hello you" "$(alm run hi you)"
+expect "install again is a no-op" "= hi is up to date" "$(alm install --from "$ex" hello 2>&1)"
+expect "wrong-OS example is refused" "alm: other is plan9 only (use --force to install it anyway)" "$(alm install --from "$ex" other 2>&1)"
+expect "no terminal, no names: lists and asks for names" "1" "$(alm install --from "$ex" </dev/null >/dev/null 2>&1 && echo 0 || echo $?)"
+
 exit $fail

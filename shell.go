@@ -277,6 +277,16 @@ _alm() {
       (( CURRENT == 2 )) && _values 'shell' zsh bash fish ;;
     (export)
       (( CURRENT == 2 )) && _values 'format' zsh bash fish json ;;
+    (@install@)
+      _arguments \
+        '--all[every example for this OS]' \
+        '(-l --list)'{-l,--list}'[list the examples]' \
+        '--json[list as JSON]' \
+        '--as[save one example under another name]:name' \
+        '--no-setup[save only; skip the setup step]' \
+        '(-f --force)'{-f,--force}'[reinstall, replace or ignore the OS check]' \
+        '--ref[branch or tag to fetch]:ref' \
+        '--from[examples folder or tarball URL]:source:_files' ;;
     (import)
       _arguments \
         '--disabled[import as disabled]' \
@@ -388,6 +398,7 @@ _alm_complete() {
       init|completion) [ "$COMP_CWORD" -eq 2 ] && words="zsh bash fish" ;;
       export) [ "$COMP_CWORD" -eq 2 ] && words="zsh bash fish json" ;;
       import) COMPREPLY=( $(compgen -f -W "--disabled --force" -- "$cur") ); return ;;
+      @install@) words="--all --list --json --as --no-setup --force --ref --from" ;;
     esac
   fi
   COMPREPLY=( $(compgen -W "$words" -- "$cur") )
@@ -485,6 +496,14 @@ complete -c alm -n '__fish_seen_subcommand_from @proxy@' -f -a '(command alm __c
 complete -c alm -n '__fish_seen_subcommand_from init completion' -a 'zsh bash fish'
 complete -c alm -n '__fish_seen_subcommand_from export' -a 'zsh bash fish json'
 complete -c alm -n '__fish_seen_subcommand_from import' -F
+complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l all -d 'every example for this OS'
+complete -c alm -n '__fish_seen_subcommand_from @install@' -f -s l -l list -d 'list the examples'
+complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l json -d 'list as JSON'
+complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l as -r -d 'save under another name'
+complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l no-setup -d 'skip the setup step'
+complete -c alm -n '__fish_seen_subcommand_from @install@' -f -s f -l force -d 'reinstall or replace'
+complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l ref -r -d 'branch or tag to fetch'
+complete -c alm -n '__fish_seen_subcommand_from @install@' -l from -r -d 'examples folder or tarball URL'
 complete -c alm -n '__fish_seen_subcommand_from import' -l disabled -d 'import as disabled'
 complete -c alm -n '__fish_seen_subcommand_from import' -s f -l force -d 'overwrite existing'
 `
@@ -608,6 +627,7 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName 'alm', 'al
       '^(init|completion)$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell' } }
       '^export$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell', 'json' } }
       '^import$' { $static = '--disabled', '--force' }
+      '^(@install@)$' { $static = '--all', '--list', '--json', '--as', '--no-setup', '--force', '--ref', '--from' }
     }
   }
   $items = @()
