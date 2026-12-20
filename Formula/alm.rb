@@ -5,28 +5,28 @@
 class Alm < Formula
   desc "Permanent shell aliases you can list, disable and re-enable, with completions"
   homepage "https://github.com/shivamdevs/alm"
-  version "0.8.0"
+  version "0.9.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/shivamdevs/alm/releases/download/v0.8.0/alm_darwin_arm64.tar.gz"
-      sha256 "15105446ef8b2de23347ed1ffce91acdf44f26990f9841e3392aaf9fb6c4fb44"
+      url "https://github.com/shivamdevs/alm/releases/download/v0.9.0/alm_darwin_arm64.tar.gz"
+      sha256 "c35da5859e4b5166d55fcf1d49df20a8c2fe26b9b44ce34aa89bfb23d7fd4aff"
     end
     on_intel do
-      url "https://github.com/shivamdevs/alm/releases/download/v0.8.0/alm_darwin_amd64.tar.gz"
-      sha256 "1d6b129c00cc775f96b53bbefce85093f284c3c799d3ce2c1438b27e39415744"
+      url "https://github.com/shivamdevs/alm/releases/download/v0.9.0/alm_darwin_amd64.tar.gz"
+      sha256 "28c9f5eea7be97abc1f0390878226a3a4ce6d5137ac4e75fbb7922b0a75babd8"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/shivamdevs/alm/releases/download/v0.8.0/alm_linux_arm64.tar.gz"
-      sha256 "56ad806a9ce71304856636fd94e7ac359ffd8d93f6cd6f4193db91df60ecab1e"
+      url "https://github.com/shivamdevs/alm/releases/download/v0.9.0/alm_linux_arm64.tar.gz"
+      sha256 "cb35ffddfb7235ab52dadc83e92ee01e924d9d00072acf0e2ff165c0fa65da0e"
     end
     on_intel do
-      url "https://github.com/shivamdevs/alm/releases/download/v0.8.0/alm_linux_amd64.tar.gz"
-      sha256 "0ec2d3d2b18cdb476891cbc4e195060a1ca2314a1afd2891726144fd14a69f17"
+      url "https://github.com/shivamdevs/alm/releases/download/v0.9.0/alm_linux_amd64.tar.gz"
+      sha256 "55db118c9001f5b53735beab5140c21eb863bdb0302c148537d08453f9915d90"
     end
   end
 
