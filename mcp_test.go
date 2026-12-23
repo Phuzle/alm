@@ -3,22 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
-
-// The MCP tools run alm as a subprocess via os.Executable, which in tests is
-// the test binary: with ALM_TEST_CLI=1 it behaves as alm.
-func TestMain(m *testing.M) {
-	if os.Getenv("ALM_TEST_CLI") == "1" {
-		main()
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
 
 type mcpSession struct {
 	t     *testing.T
