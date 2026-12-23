@@ -77,7 +77,13 @@ func ensureDNS(st *proxyState, host string, quiet bool) error {
 		}
 		if i >= 0 && !st.Routes[i].HostsFile {
 			st.Routes[i].HostsFile = true
-			return st.save()
+			_, err := updateProxyState(func(now *proxyState) error {
+				if j := now.find(host); j >= 0 {
+					now.Routes[j].HostsFile = true
+				}
+				return nil
+			})
+			return err
 		}
 		return nil
 	}

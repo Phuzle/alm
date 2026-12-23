@@ -31,10 +31,86 @@ type proxyRoute struct {
 	HostHeader string    `json:"hostHeader,omitempty"`
 	HostsFile  bool      `json:"hostsFile,omitempty"` // resolved via /etc/hosts (a real TLD)
 	Added      time.Time `json:"added"`
+
+	extra map[string]json.RawMessage // fields a newer alm wrote; saved back as they are
 }
 
+// proxyFormat is the routes.json format this alm writes. A file with a higher
+// version is read but never changed.
+const proxyFormat = 1
+
 type proxyState struct {
-	Routes []proxyRoute `json:"routes"`
+	Version int
+	Routes  []proxyRoute
+
+	extra map[string]json.RawMessage
+}
+
+var proxyRouteFields = []string{"host", "source", "target", "http", "hostHeader", "hostsFile", "added"}
+
+func (s *proxyState) UnmarshalJSON(b []byte) error {
+	var known struct {
+		Version int               `json:"version"`
+		Routes  []json.RawMessage `json:"routes"`
+	}
+	if err := json.Unmarshal(b, &known); err != nil {
+		return err
+	}
+	s.Version, s.Routes = known.Version, nil
+	for _, raw := range known.Routes {
+		var r proxyRoute
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return err
+		}
+		var err error
+		if r.extra, err = unknownFields(raw, proxyRouteFields); err != nil {
+			return err
+		}
+		s.Routes = append(s.Routes, r)
+	}
+	var err error
+	s.extra, err = unknownFields(b, []string{"version", "routes"})
+	return err
+}
+
+func (s proxyState) MarshalJSON() ([]byte, error) {
+	routes := make([]json.RawMessage, 0, len(s.Routes))
+	for _, r := range s.Routes {
+		b, err := withFields(r, r.extra)
+		if err != nil {
+			return nil, err
+		}
+		routes = append(routes, b)
+	}
+	return withFields(struct {
+		Version int               `json:"version"`
+		Routes  []json.RawMessage `json:"routes"`
+	}{s.Version, routes}, s.extra)
+}
+
+// unknownFields returns the fields of a JSON object that aren't in known.
+func unknownFields(b []byte, known []string) (map[string]json.RawMessage, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	for _, k := range known {
+		delete(m, k)
+	}
+	return m, nil
+}
+
+// withFields encodes the struct v and adds extra fields to it.
+func withFields(v any, extra map[string]json.RawMessage) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil || len(extra) == 0 {
+		return b, err
+	}
+	more, err := json.Marshal(extra)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(b[:len(b)-1], ','), more[1:]...), nil
 }
 
 func (r proxyRoute) URL() string {
@@ -103,18 +179,40 @@ func loadProxyState() (*proxyState, error) {
 	return st, nil
 }
 
-func (s *proxyState) save() error {
+// updateProxyState changes routes.json: change gets the current routes and
+// edits them, while other alm processes wait. It returns the saved state.
+func updateProxyState(change func(*proxyState) error) (*proxyState, error) {
 	d, err := proxyDir()
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := lockFile(filepath.Join(d, "routes.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("locking routes.json: %w", err)
+	}
+	defer unlock()
+	st, err := loadProxyState()
+	if err != nil {
+		return nil, err
+	}
+	if st.Version > proxyFormat {
+		return nil, fmt.Errorf("routes.json was written by a newer alm (format %d, this one knows %d): upgrade alm to change links", st.Version, proxyFormat)
+	}
+	if err := change(st); err != nil {
+		return nil, err
+	}
+	return st, st.save(d)
+}
+
+// save writes routes.json; only updateProxyState calls it, holding the lock.
+func (s *proxyState) save(d string) error {
+	s.Version = proxyFormat
+	slices.SortFunc(s.Routes, func(a, b proxyRoute) int { return strings.Compare(a.Host, b.Host) })
+	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	slices.SortFunc(s.Routes, func(a, b proxyRoute) int { return strings.Compare(a.Host, b.Host) })
-	b, _ := json.MarshalIndent(s, "", "  ")
-	tmp := filepath.Join(d, "routes.json.tmp")
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(d, "routes.json"))
+	return replaceFile(filepath.Join(d, "routes.json"), append(b, '\n'), 0o600)
 }
 
 func (s *proxyState) find(host string) int {
@@ -404,21 +502,21 @@ func proxyAdd(a, b, source string, http bool, hostHeader string, quiet bool) err
 		}
 		target = t
 	}
-	st, err := loadProxyState()
-	if err != nil {
-		return err
-	}
 	r := proxyRoute{Host: host, Source: source, Target: target, HTTP: http, Added: time.Now().UTC().Truncate(time.Second)}
 	if hostHeader == "target" {
 		r.HostHeader = "target"
 	}
-	if i := st.find(host); i >= 0 {
-		r.Added, r.HostsFile = st.Routes[i].Added, st.Routes[i].HostsFile
-		st.Routes[i] = r
-	} else {
-		st.Routes = append(st.Routes, r)
-	}
-	if err := st.save(); err != nil {
+	st, err := updateProxyState(func(st *proxyState) error {
+		if i := st.find(host); i >= 0 {
+			old := st.Routes[i]
+			r.Added, r.HostsFile, r.extra = old.Added, old.HostsFile, old.extra
+			st.Routes[i] = r
+		} else {
+			st.Routes = append(st.Routes, r)
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	if err := proxyEnsure(st, host, quiet); err != nil {
@@ -471,12 +569,22 @@ func proxyRemove(keys []string, source string, quiet bool) error {
 	if len(keys) == 0 {
 		return errors.New("usage: alm proxy rm <hostname|target…>")
 	}
-	st, err := loadProxyState()
+	var hosts []string
+	_, err := updateProxyState(func(st *proxyState) error {
+		hosts = st.remove(keys, source, quiet)
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	var hosts []string
-	removed := 0
+	if len(hosts) > 0 {
+		return hostsFileRemove(hosts)
+	}
+	return nil
+}
+
+// remove drops the links matching keys and returns the ones in /etc/hosts.
+func (st *proxyState) remove(keys []string, source string, quiet bool) (hosts []string) {
 	for _, k := range keys {
 		before := len(st.Routes)
 		h, _, _ := parseHost(k)
@@ -495,18 +603,8 @@ func proxyRemove(keys []string, source string, quiet bool) error {
 		if len(st.Routes) == before && !quiet && source == "" {
 			fmt.Fprintln(os.Stderr, yellow("nothing linked as "+k))
 		}
-		removed += before - len(st.Routes)
 	}
-	if removed == 0 {
-		return nil
-	}
-	if err := st.save(); err != nil {
-		return err
-	}
-	if len(hosts) > 0 {
-		return hostsFileRemove(hosts)
-	}
-	return nil
+	return hosts
 }
 
 func proxyOpen(args []string) error {

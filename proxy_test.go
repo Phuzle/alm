@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"crypto/x509"
 	"encoding/binary"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -270,5 +273,73 @@ func TestCompleteProxy(t *testing.T) {
 	completeProxy([]string{"rm"}, func(n, _ string) { got = append(got, n) })
 	if strings.Join(got, " ") != "pr.git" {
 		t.Errorf("after rm: %v", got)
+	}
+}
+
+func TestProxyConcurrentAdds(t *testing.T) {
+	proxyTestEnv(t)
+	const n = 20
+	errs := make(chan error, n)
+	for i := range n {
+		go func() {
+			out, err := almCmd("proxy", "-q", ":"+strconv.Itoa(5001+i), "h"+strconv.Itoa(i)+".localhost").CombinedOutput()
+			if err != nil {
+				err = fmt.Errorf("%w: %s", err, out)
+			}
+			errs <- err
+		}()
+	}
+	for range n {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if st, err := loadProxyState(); err != nil || len(st.Routes) != n {
+		t.Fatalf("%d links saved, want %d (%v)", len(st.Routes), n, err)
+	}
+}
+
+func TestProxyKeepsUnknownFields(t *testing.T) {
+	proxyTestEnv(t)
+	d, _ := proxyDir()
+	file := filepath.Join(d, "routes.json")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"later":[1],"routes":[{"host":"a.localhost","source":"port","target":"1","match":{"header":"X-Preview"}}]}`)
+	for _, args := range [][]string{{"-q", ":2", "b.localhost"}, {"-q", ":3", "a.localhost"}, {"rm", "-q", "b.localhost"}} {
+		if err := cmdProxy(args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got struct {
+		Version int
+		Later   []int
+		Routes  []struct {
+			Host, Target string
+			Match        map[string]string
+		}
+	}
+	b, _ := os.ReadFile(file)
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Version != proxyFormat || len(got.Later) != 1 || len(got.Routes) != 1 || got.Routes[0].Target != "3" || got.Routes[0].Match["header"] != "X-Preview" {
+		t.Fatalf("lost something:\n%s", b)
+	}
+
+	newer := `{"version":99,"routes":[{"host":"a.localhost","source":"port","target":"1"}]}`
+	write(newer)
+	if err := cmdProxy([]string{"-q", ":2", "b.localhost"}); err == nil {
+		t.Error("changed a file from a newer alm")
+	}
+	if b, _ := os.ReadFile(file); string(b) != newer {
+		t.Errorf("newer file was rewritten: %s", b)
+	}
+	if st, err := loadProxyState(); err != nil || len(st.Routes) != 1 {
+		t.Errorf("a newer file should still be readable: %v", err)
 	}
 }
