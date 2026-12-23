@@ -2,8 +2,8 @@
 
 **Permanent shell aliases you can list, disable and re-enable, with tab completion.**
 
-[![CI](https://github.com/shivamdevs/alm/actions/workflows/ci.yml/badge.svg)](https://github.com/shivamdevs/alm/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/shivamdevs/alm)](https://github.com/shivamdevs/alm/releases)
+[![CI](https://github.com/phuzle/alm/actions/workflows/ci.yml/badge.svg)](https://github.com/phuzle/alm/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/phuzle/alm)](https://github.com/phuzle/alm/releases)
 
 ```console
 $ alm set brewup 'brew update && brew upgrade'
@@ -28,13 +28,13 @@ It can also save **whole shell scripts** as aliases. You can run them from anywh
 
 | Platform | Command |
 | --- | --- |
-| macOS / Linux (Homebrew) | `brew install shivamdevs/tap/alm` |
-| Windows (Scoop) | `scoop bucket add alm https://github.com/shivamdevs/alm; scoop install alm` |
-| macOS / Linux / FreeBSD (script) | `curl -fsSL https://raw.githubusercontent.com/shivamdevs/alm/main/install.sh \| sh` |
-| Windows (script) | `irm https://raw.githubusercontent.com/shivamdevs/alm/main/install.ps1 \| iex` |
-| Debian / Ubuntu | download `alm_*_amd64.deb` from [Releases](https://github.com/shivamdevs/alm/releases), then `sudo apt install ./alm_*.deb` |
-| Fedora / RHEL / Alpine | `.rpm` and `.apk` packages are on [Releases](https://github.com/shivamdevs/alm/releases) |
-| Go | `go install github.com/shivamdevs/alm@latest` |
+| macOS / Linux (Homebrew) | `brew install phuzle/tap/alm` |
+| Windows (Scoop) | `scoop bucket add alm https://github.com/phuzle/alm; scoop install alm` |
+| macOS / Linux / FreeBSD (script) | `curl -fsSL https://raw.githubusercontent.com/phuzle/alm/main/install.sh \| sh` |
+| Windows (script) | `irm https://raw.githubusercontent.com/phuzle/alm/main/install.ps1 \| iex` |
+| Debian / Ubuntu | download `alm_*_amd64.deb` from [Releases](https://github.com/phuzle/alm/releases), then `sudo apt install ./alm_*.deb` |
+| Fedora / RHEL / Alpine | `.rpm` and `.apk` packages are on [Releases](https://github.com/phuzle/alm/releases) |
+| Go | `go install github.com/phuzle/alm@latest` |
 
 ## Shell setup
 
@@ -331,7 +331,7 @@ Go to **Actions → Release → Run workflow** and pick `patch`, `minor` or `maj
 1. builds binaries for every OS and architecture with [GoReleaser](https://goreleaser.com), along with `.deb`, `.rpm` and `.apk` packages and checksums,
 2. publishes a GitHub Release, and
 3. commits the updated Homebrew formula (`Formula/alm.rb`) and Scoop manifest (`bucket/alm.json`) to `main`, and
-4. publishes the formula to [shivamdevs/homebrew-tap](https://github.com/shivamdevs/homebrew-tap) (needs the `TAP_DEPLOY_KEY` secret).
+4. publishes the formula to [phuzle/homebrew-tap](https://github.com/phuzle/homebrew-tap) (needs the `TAP_DEPLOY_KEY` secret).
 
 ## License
 

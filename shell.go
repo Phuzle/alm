@@ -145,7 +145,7 @@ func completionScript(shell string) string {
 	return ""
 }
 
-const zshInit = `# alm shell integration for zsh — https://github.com/shivamdevs/alm
+const zshInit = `# alm shell integration for zsh — https://github.com/phuzle/alm
 typeset -ga _alm_names _alm_script_names
 _alm_reload() {
   local _n
@@ -319,7 +319,7 @@ else
 fi
 `
 
-const bashInit = `# alm shell integration for bash — https://github.com/shivamdevs/alm
+const bashInit = `# alm shell integration for bash — https://github.com/phuzle/alm
 [ -n "${_alm_names+x}" ] || _alm_names=()
 [ -n "${_alm_script_names+x}" ] || _alm_script_names=()
 _alm_reload() {
@@ -406,7 +406,7 @@ _alm_complete() {
 complete -F _alm_complete alm
 `
 
-const fishInit = `# alm shell integration for fish — https://github.com/shivamdevs/alm
+const fishInit = `# alm shell integration for fish — https://github.com/phuzle/alm
 set -q _alm_names; or set -g _alm_names
 set -q _alm_script_names; or set -g _alm_script_names
 function _alm_reload
@@ -549,7 +549,7 @@ function global:__alm_define([string]$Name, [string]$Body) {
 
 // psInit hooks PreCommandLookupAction so that any change to the alias store
 // (from this or another terminal) is applied before the next typed command.
-const psInit = `# alm shell integration for PowerShell — https://github.com/shivamdevs/alm
+const psInit = `# alm shell integration for PowerShell — https://github.com/phuzle/alm
 $env:ALM_WRAPPED = '1'
 $global:__almFile = @file@
 $global:__almExe = (Get-Command alm -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source

@@ -6,7 +6,7 @@ set -eu
 TAG=$1
 SUMS=$2
 VERSION=${TAG#v}
-REPO=shivamdevs/alm
+REPO=phuzle/alm
 BASE="https://github.com/$REPO/releases/download/$TAG"
 
 sum() {

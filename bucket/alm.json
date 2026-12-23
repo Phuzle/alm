@@ -1,15 +1,15 @@
 {
   "version": "0.9.0",
   "description": "Permanent shell aliases you can list, disable and re-enable, with completions",
-  "homepage": "https://github.com/shivamdevs/alm",
+  "homepage": "https://github.com/phuzle/alm",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/shivamdevs/alm/releases/download/v0.9.0/alm_windows_amd64.zip",
+      "url": "https://github.com/phuzle/alm/releases/download/v0.9.0/alm_windows_amd64.zip",
       "hash": "912c5a14fbe222c850eb0cc1f6a080c1ee8a39ca70c78d86626e446508d8bd0a"
     },
     "arm64": {
-      "url": "https://github.com/shivamdevs/alm/releases/download/v0.9.0/alm_windows_arm64.zip",
+      "url": "https://github.com/phuzle/alm/releases/download/v0.9.0/alm_windows_arm64.zip",
       "hash": "3c29b74b887f1f3209473bd6bbf8509c6d54e7bbfd05f909b11f12c5a3614dd1"
     }
   },
@@ -18,8 +18,8 @@
   "checkver": "github",
   "autoupdate": {
     "architecture": {
-      "64bit": { "url": "https://github.com/shivamdevs/alm/releases/download/v$version/alm_windows_amd64.zip" },
-      "arm64": { "url": "https://github.com/shivamdevs/alm/releases/download/v$version/alm_windows_arm64.zip" }
+      "64bit": { "url": "https://github.com/phuzle/alm/releases/download/v$version/alm_windows_amd64.zip" },
+      "arm64": { "url": "https://github.com/phuzle/alm/releases/download/v$version/alm_windows_arm64.zip" }
     },
     "hash": { "url": "$baseurl/checksums.txt" }
   }

@@ -78,17 +78,30 @@ jobs:
           git commit -m "chore(release): package manifests for ${{ steps.tag.outputs.tag }}"
           git push origin main
 
-      - name: Publish to shivamdevs/homebrew-tap
+      - name: Publish to phuzle/homebrew-tap
         env:
           TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
         run: |
           if [ -z "$TAP_DEPLOY_KEY" ]; then
-            echo "::warning::TAP_DEPLOY_KEY isn't set, so shivamdevs/homebrew-tap wasn't updated"
-            exit 0
+            echo "::error::TAP_DEPLOY_KEY isn't set, so phuzle/homebrew-tap wasn't updated"
+            exit 1
           fi
           key="$RUNNER_TEMP/tap_key"
           printf '%s\n' "$TAP_DEPLOY_KEY" > "$key"
           chmod 600 "$key"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-          git clone -q --depth 1 git@github.com:shivamdevs/homebrew-tap.git "$RUNNER_TEMP/tap"
-          "$RUNNER_TEMP/tap/scripts/publish.sh" Formula/alm.rb Formula/alm.rb "alm ${{ steps.tag.outputs.tag }}"
+          git clone -q --depth 1 git@github.com:phuzle/homebrew-tap.git "$RUNNER_TEMP/tap"
+          mkdir -p "$RUNNER_TEMP/tap/Formula"
+          cp Formula/alm.rb "$RUNNER_TEMP/tap/Formula/alm.rb"
+          cd "$RUNNER_TEMP/tap"
+          git add Formula/alm.rb
+          if git diff --cached --quiet; then echo "the tap is already current"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "chore: alm ${{ steps.tag.outputs.tag }}"
+          # Other projects publish here too, so retry if one pushed first.
+          for i in 1 2 3; do
+            git push -q origin HEAD:main && exit 0
+            git pull -q --rebase origin main
+          done
+          exit 1

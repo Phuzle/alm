@@ -1,8 +1,8 @@
 # Install alm from the latest GitHub release (Windows).
-#   irm https://raw.githubusercontent.com/shivamdevs/alm/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/phuzle/alm/main/install.ps1 | iex
 # Options (env): ALM_VERSION=v0.1.0  ALM_INSTALL_DIR=<dir>
 $ErrorActionPreference = 'Stop'
-$repo = 'shivamdevs/alm'
+$repo = 'phuzle/alm'
 $dir = if ($env:ALM_INSTALL_DIR) { $env:ALM_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\alm' }
 
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) {

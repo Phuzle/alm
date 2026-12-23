@@ -1,10 +1,10 @@
 #!/bin/sh
 # Install alm from the latest GitHub release (macOS, Linux, FreeBSD).
-#   curl -fsSL https://raw.githubusercontent.com/shivamdevs/alm/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/phuzle/alm/main/install.sh | sh
 # Options (env): ALM_VERSION=v0.1.0  ALM_INSTALL_DIR=~/.local/bin
 set -eu
 
-REPO=shivamdevs/alm
+REPO=phuzle/alm
 DIR=${ALM_INSTALL_DIR:-$HOME/.local/bin}
 
 case $(uname -s) in

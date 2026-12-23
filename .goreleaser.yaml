@@ -28,7 +28,7 @@ checksum:
 nfpms:
   - package_name: alm
     file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
-    homepage: https://github.com/shivamdevs/alm
+    homepage: https://github.com/phuzle/alm
     maintainer: Shivam Dewangan <110464857+shivamdevs@users.noreply.github.com>
     description: Permanent shell aliases you can list, disable and re-enable, with completions.
     license: MIT
@@ -52,11 +52,11 @@ release:
     ## Install
     ```sh
     # macOS / Linux (Homebrew)
-    brew install shivamdevs/tap/alm
+    brew install phuzle/tap/alm
     # Windows (Scoop)
-    scoop bucket add alm https://github.com/shivamdevs/alm; scoop install alm
+    scoop bucket add alm https://github.com/phuzle/alm; scoop install alm
     # Any Unix, no package manager
-    curl -fsSL https://raw.githubusercontent.com/shivamdevs/alm/main/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/phuzle/alm/main/install.sh | sh
     # Go toolchain
-    go install github.com/shivamdevs/alm@{{ .Tag }}
+    go install github.com/phuzle/alm@{{ .Tag }}
     ```

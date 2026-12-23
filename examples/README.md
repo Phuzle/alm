@@ -110,7 +110,7 @@ Pick a PR from the lists (review requested, yours, involved) or paste a link, cl
 
 Settings, keys and past reviews live in `~/.config/alm/code-review` (the key file is readable only by you). The server only answers requests addressed to `review.localhost`, `localhost` or `127.0.0.1`.
 
-For workspaces, GitLab, local git, GitHub Apps and bundled reviews, see [corev](https://github.com/shivamdevs/corev), which grew out of this script.
+For workspaces, GitLab, local git, GitHub Apps and bundled reviews, see [corev](https://github.com/phuzle/corev), which grew out of this script.
 
 ## copypath: copy a file's path from Finder
 

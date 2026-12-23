@@ -24,7 +24,7 @@ import (
 // `alm install` downloads the examples/ folder of the alm repo, lets you pick
 // some, and saves each as a script alias, then runs its setup step.
 
-const examplesRepo = "shivamdevs/alm"
+const examplesRepo = "phuzle/alm"
 
 // example is one examples/<name>/<name>.<ext> script.
 type example struct {
