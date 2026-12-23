@@ -31,6 +31,24 @@ printf '%s\n' "$svc" > "$tmp/svc.sh"
 printf '#!/bin/sh\nprintf "%%s" "$1" > "$ALM_CD_FILE"\n' > "$tmp/hop.sh"
 mkdir -p "$tmp/dest dir"
 
+# A plugin, with completions, that can also move the calling shell.
+export ALM_PLUGIN_NO_SERVICES=1
+mkdir "$tmp/demo"
+cat > "$tmp/demo/plugin.json" <<'EOF'
+{"api":1,"name":"demo","version":"1.0.0","summary":"A demo",
+ "commands":[{"name":"demo","aliases":["dm"],"summary":"Try it","complete":true}]}
+EOF
+cat > "$tmp/demo/alm-demo" <<'EOF'
+#!/bin/sh
+case "$1:$2" in
+  __complete:*) [ $# -eq 3 ] && printf 'go\tGo there\nstay\n' || echo "after-$4" ;;
+  demo:go) printf '%s' "$3" > "$ALM_CD_FILE" ;;
+  *) echo "$ALM_PLUGIN_NAME:$*" ;;
+esac
+EOF
+chmod +x "$tmp/demo/alm-demo"
+alm plugins install "$tmp/demo" >/dev/null 2>&1
+
 # Shared by zsh and bash. SPECIFIC is replaced with shell-specific checks.
 posix='
   fail() { echo "$1"; exit 1; }
@@ -53,6 +71,10 @@ posix='
   [ "$(pwd -P)" = "$(cd "TMP/dest dir" && pwd -P)" ] || fail "script alias did not cd the shell (in $PWD)"
   cd / && eval svc stop >/dev/null && [ "$PWD" = / ] || fail "a script that writes nothing moved the shell"
   alm rm hop >/dev/null
+  [ "$(alm dm stay)" = "demo:demo stay" ] || fail "plugin did not run"
+  alm demo go "TMP/dest dir" || fail "plugin go failed"
+  [ "$(pwd -P)" = "$(cd "TMP/dest dir" && pwd -P)" ] || fail "plugin did not cd the shell (in $PWD)"
+  cd /
   SPECIFIC
   alm rm svc >/dev/null
   alias svc >/dev/null 2>&1 && fail "script alias still defined after rm"
@@ -65,7 +87,15 @@ bash_checks='complete -p alm >/dev/null || fail "alm completion not registered"
   COMP_WORDS=(svc st); COMP_CWORD=1; _alm_script_alias
   [ "${COMPREPLY[*]}" = "start stop" ] || fail "bash: got [${COMPREPLY[*]}]"
   COMP_WORDS=(alm run svc start ""); COMP_CWORD=4; _alm_complete
-  [ "${COMPREPLY[*]}" = "fast slow" ] || fail "bash run: got [${COMPREPLY[*]}]"'
+  [ "${COMPREPLY[*]}" = "fast slow" ] || fail "bash run: got [${COMPREPLY[*]}]"
+  COMP_WORDS=(alm dem); COMP_CWORD=1; _alm_complete
+  [ "${COMPREPLY[*]}" = "demo" ] || fail "bash plugin name: got [${COMPREPLY[*]}]"
+  COMP_WORDS=(alm dm st); COMP_CWORD=2; _alm_complete
+  [ "${COMPREPLY[*]}" = "stay" ] || fail "bash plugin: got [${COMPREPLY[*]}]"
+  COMP_WORDS=(alm demo go ""); COMP_CWORD=3; _alm_complete
+  [ "${COMPREPLY[*]}" = "after-go" ] || fail "bash plugin args: got [${COMPREPLY[*]}]"
+  COMP_WORDS=(alm plugins rm ""); COMP_CWORD=3; _alm_complete
+  [ "${COMPREPLY[*]}" = "demo" ] || fail "bash plugins rm: got [${COMPREPLY[*]}]"'
 
 render() { # shell, checks
   printf '%s' "$posix" | sed -e "s|SHELL|$1|" -e "s|TMP|$tmp|" | REPL="$2" awk '{ if ($0 ~ /SPECIFIC/) print ENVIRON["REPL"]; else print }'
@@ -99,6 +129,12 @@ if command -v fish >/dev/null; then
     cd /; hop '$tmp/dest dir'; or fail 'hop failed'
     test (pwd -P) = (realpath '$tmp/dest dir'); or fail 'script function did not cd the shell'
     cd /; svc stop >/dev/null; test \$PWD = /; or fail 'a script that writes nothing moved the shell'
+    alm demo go '$tmp/dest dir'; or fail 'plugin go failed'
+    test (pwd -P) = (realpath '$tmp/dest dir'); or fail 'plugin did not cd the shell'
+    complete -C 'alm dem' | string match -q 'demo*'; or fail 'no plugin name completion'
+    complete -C 'alm dm st' | string match -q 'stay*'; or fail 'no plugin completion'
+    complete -C 'alm demo go ' | string match -q 'after-go*'; or fail 'no plugin argument completion'
+    complete -C 'alm plugins rm ' | string match -q 'demo*'; or fail 'no completion for alm plugins'
     alm rm svc >/dev/null
     functions -q svc; and fail 'svc still defined after rm'
     echo PASS"

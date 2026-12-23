@@ -52,6 +52,7 @@ func init() {
 		{name: "shortcuts", aliases: []string{"shortcut", "siri"}, usage: "shortcuts <name> [-y] [args... -t \"Siri phrase\" [--ask \"question\"]] [--silent] [-o folder] [--no-open]", summary: "make Siri shortcuts for an alias and each of its commands (macOS)", passthrough: true, run: cmdShortcut},
 		{name: "serve", aliases: []string{"sv"}, usage: "serve [dev|start|build|preview|static|docker|compose|run] [DIR|REPO] [-p port] [-n name] [--proxy host] | ls | stop | restart | logs | open | url | cd | pull | rm | prune | detect", summary: "run a project, folder or git repo in the background on its own port", passthrough: true, run: cmdServe},
 		{name: "proxy", aliases: []string{"px"}, usage: "proxy [--source=serve|docker|port] [--http] <target> <hostname> | ls | rm | open | url | setup | status | logs | restart | stop", summary: "give a serve instance, container or port an https name like pr.git", passthrough: true, run: cmdProxy},
+		{name: "plugins", aliases: []string{"plugin"}, usage: "plugins [ls] | install <name|github.com/org/repo|folder...> | update [name...] | enable | disable | rm <name...>", summary: "add commands to alm with plugins", passthrough: true, run: cmdPlugins},
 		{name: "mcp", usage: "mcp [--read-only] [--no-run]", summary: "serve your aliases to AI clients over MCP (claude mcp add alm -- alm mcp)", run: cmdMCP},
 		{name: "path", usage: "path", summary: "print the location of the alias store", run: cmdPath},
 		{name: "help", aliases: []string{"h"}, usage: "help", summary: "show this help", run: func([]string) error { printHelp(os.Stdout); return nil }},
@@ -97,7 +98,7 @@ func run(args []string) error {
 	}
 	c := lookup(args[0])
 	if c == nil {
-		return fmt.Errorf("unknown command %q (see `alm --help`)", args[0])
+		return runPluginCommand(args)
 	}
 	for _, a := range args[1:] {
 		if a == "--" || c.passthrough {
@@ -140,6 +141,7 @@ func printHelp(w io.Writer) {
 		}
 		fmt.Fprintf(w, "  %-11s %s%s\n", c.name, c.summary, al)
 	}
+	printPluginHelp(w)
 	fmt.Fprintf(w, `
 %s
   alm set brewup 'brew update && brew upgrade'
@@ -678,6 +680,10 @@ func cmdComplete(args []string) error {
 	if args[0] == "script" {
 		return completeScript(args[1:])
 	}
+	if args[0] == "plugin" {
+		completePlugin(args[1:])
+		return nil
+	}
 	if args[0] == "serve" {
 		completeServe(args[2:], emit)
 		return nil
@@ -689,6 +695,13 @@ func cmdComplete(args []string) error {
 	if args[0] == "commands" {
 		for _, c := range commands {
 			emit(c.name, c.summary)
+		}
+		for _, p := range loadPlugins() {
+			for _, c := range p.Commands {
+				if p.active() && lookup(c.Name) == nil {
+					emit(c.Name, c.Summary)
+				}
+			}
 		}
 		return nil
 	}

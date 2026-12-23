@@ -307,7 +307,7 @@ func cmdInstall(args []string) error {
 		for _, n := range names {
 			i := slices.IndexFunc(list, func(ex example) bool { return ex.Name == n || ex.Alias == n })
 			if i < 0 {
-				return fmt.Errorf("no example named %q (see `alm install --list`)", n)
+				return fmt.Errorf("no example named %q (see `alm install --list`; for a plugin: alm plugins install %s)", n, n)
 			}
 			if !list[i].supported() && !force {
 				return fmt.Errorf("%s is %s (use --force to install it anyway)", n, osLabel(list[i].OS))

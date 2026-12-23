@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -108,8 +109,20 @@ func mutatingWords(sep string) string {
 	return strings.Join(out, sep)
 }
 
+// commandWords lists alm's own commands and their short names, but not the
+// ones in except. Any other word belongs to a plugin.
+func commandWords(sep string, except ...string) string {
+	var out []string
+	for _, c := range commands {
+		if !slices.Contains(except, c.name) {
+			out = append(append(out, c.name), c.aliases...)
+		}
+	}
+	return strings.Join(out, sep)
+}
+
 func expand(tpl, sep string) string {
-	r := []string{"@mutating@", mutatingWords(sep)}
+	r := []string{"@mutating@", mutatingWords(sep), "@fixed@", commandWords(sep, "run", "serve"), "@core@", commandWords(sep, "plugins")}
 	for _, c := range commands {
 		r = append(r, "@"+c.name+"@", pattern(c.name, sep))
 	}
@@ -159,7 +172,8 @@ _alm_reload() {
 alm() {
   # A script can cd this shell by writing a directory to $ALM_CD_FILE.
   local _cd= _dir _rc
-  case "$1" in (@run@|@serve@) _cd=$(command mktemp "${TMPDIR:-/tmp}/alm-cd.XXXXXX" 2>/dev/null) ;; esac
+  # So can serve and plugins: any command but these.
+  case "$1" in (''|-*|@fixed@) ;; (*) _cd=$(command mktemp "${TMPDIR:-/tmp}/alm-cd.XXXXXX" 2>/dev/null) ;; esac
   ALM_WRAPPED=1 ALM_CD_FILE=$_cd command alm "$@"
   _rc=$?
   if [[ -n $_cd ]]; then
@@ -177,7 +191,7 @@ const zshCompletion = `_alm_script_args() {
   local name=$1 line files=0 dirs=0 ret=1
   shift
   local -a cands eqcands
-  for line in ${(f)"$(command alm __complete script zsh "$name" "$PREFIX" "$@" 2>/dev/null)"}; do
+  for line in ${(f)"$(command alm __complete ${_alm_kind:-script} zsh "$name" "$PREFIX" "$@" 2>/dev/null)"}; do
     case $line in
       (@files) files=1 ;;
       (@dirs) dirs=1 ;;
@@ -292,6 +306,9 @@ _alm() {
         '--disabled[import as disabled]' \
         '(-f --force)'{-f,--force}'[overwrite existing aliases]' \
         '1:alias file:_files' ;;
+    (@core@) ;;
+    (*) # alm plugins, and the commands plugins bring
+      _alm_kind=plugin _alm_script_args "$sub" "${(@)words[2,CURRENT-1]}" ;;
   esac
 }
 `
@@ -333,7 +350,8 @@ _alm_reload() {
 alm() {
   # A script can cd this shell by writing a directory to $ALM_CD_FILE.
   local _cd= _dir _rc
-  case "$1" in @run@|@serve@) _cd=$(command mktemp "${TMPDIR:-/tmp}/alm-cd.XXXXXX" 2>/dev/null) ;; esac
+  # So can serve and plugins: any command but these.
+  case "$1" in ''|-*|@fixed@) ;; *) _cd=$(command mktemp "${TMPDIR:-/tmp}/alm-cd.XXXXXX" 2>/dev/null) ;; esac
   ALM_WRAPPED=1 ALM_CD_FILE=$_cd command alm "$@"
   _rc=$?
   if [ -n "$_cd" ]; then
@@ -353,7 +371,7 @@ const bashCompletion = `_alm_script_words() {
   shift 2
   local IFS=$'\n'
   COMPREPLY=()
-  for line in $(command alm __complete script plain "$name" "$cur" "$@" 2>/dev/null); do
+  for line in $(command alm __complete "${_alm_kind:-script}" plain "$name" "$cur" "$@" 2>/dev/null); do
     case "$line" in
       @files) COMPREPLY+=( $(compgen -f -- "$cur") ) ;;
       @dirs) COMPREPLY+=( $(compgen -d -- "$cur") ) ;;
@@ -399,6 +417,9 @@ _alm_complete() {
       export) [ "$COMP_CWORD" -eq 2 ] && words="zsh bash fish json" ;;
       import) COMPREPLY=( $(compgen -f -W "--disabled --force" -- "$cur") ); return ;;
       @install@) words="--all --list --json --as --no-setup --force --ref --from" ;;
+      @core@) ;;
+      *) # alm plugins, and the commands plugins bring
+        _alm_kind=plugin _alm_script_words "$sub" "$cur" "${COMP_WORDS[@]:2:COMP_CWORD-2}"; return ;;
     esac
   fi
   COMPREPLY=( $(compgen -W "$words" -- "$cur") )
@@ -424,7 +445,8 @@ function alm
   set -lx ALM_WRAPPED 1
   # A script can cd this shell by writing a directory to $ALM_CD_FILE.
   set -lx ALM_CD_FILE ''
-  if contains -- "$argv[1]" @run@ @serve@
+  # So can serve and plugins: any command but these.
+  if not string match -qr '^(-|$)' -- "$argv[1]"; and not contains -- "$argv[1]" @fixed@
     set ALM_CD_FILE (command mktemp 2>/dev/null)
   end
   command alm $argv
@@ -455,7 +477,23 @@ const fishCompletion = `function __alm_script_complete
     set name $t[1]
     set -e t[1]
   end
-  for line in (command alm __complete script fish $name "$cur" $t)
+  __alm_candidates script $name "$cur" $t
+end
+# alm plugins, and the commands plugins bring
+function __alm_is_plugin
+  set -l t (commandline -opc)
+  test (count $t) -ge 2; and not contains -- $t[2] @core@
+end
+function __alm_plugin_complete
+  set -l t (commandline -opc)
+  set -l cur (commandline -ct)
+  set -l name $t[2]
+  set -e t[1..2]
+  __alm_candidates plugin $name "$cur" $t
+end
+function __alm_candidates
+  set -l cur $argv[3]
+  for line in (command alm __complete $argv[1] fish $argv[2..])
     switch $line
       case @files
         __fish_complete_path "$cur"
@@ -493,6 +531,7 @@ complete -c alm -n '__fish_seen_subcommand_from @enable@' -a '(command alm __com
 complete -c alm -n '__fish_seen_subcommand_from @rm@ @show@ @rename@ @shortcuts@' -a '(command alm __complete all fish)'
 complete -c alm -n '__fish_seen_subcommand_from @serve@' -a '(command alm __complete serve fish (commandline -opc)[3])'
 complete -c alm -n '__fish_seen_subcommand_from @proxy@' -f -a '(command alm __complete proxy fish (commandline -opc)[3])'
+complete -c alm -n __alm_is_plugin -a '(__alm_plugin_complete)'
 complete -c alm -n '__fish_seen_subcommand_from init completion' -a 'zsh bash fish'
 complete -c alm -n '__fish_seen_subcommand_from export' -a 'zsh bash fish json'
 complete -c alm -n '__fish_seen_subcommand_from import' -F
@@ -610,6 +649,7 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName 'alm', 'al
   $sub = if ($els.Count -gt 1) { $els[1] } else { '' }
   $kind = $null
   $runArgs = $false
+  $first = 3 # the first argument's index
   $static = @()
   if ($idx -le 1) { $kind = 'commands' }
   else {
@@ -628,13 +668,16 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName 'alm', 'al
       '^export$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell', 'json' } }
       '^import$' { $static = '--disabled', '--force' }
       '^(@install@)$' { $static = '--all', '--list', '--json', '--as', '--no-setup', '--force', '--ref', '--from' }
+      '^(@core@)$' { }
+      default { $runArgs = $true; $first = 2 } # alm plugins, and the commands plugins bring
     }
   }
   $items = @()
   if ($runArgs -and $exe) {
     $prior = @()
-    if ($idx -gt 3) { $prior = @($els[3..($idx - 1)]) }
-    $items = @(& $exe __complete script fish $els[2] "cur:$wordToComplete" @prior 2>$null | Where-Object { $_ -notlike '@*' } | ForEach-Object {
+    if ($idx -gt $first) { $prior = @($els[$first..($idx - 1)]) }
+    $of = if ($first -eq 2) { 'plugin' } else { 'script' }
+    $items = @(& $exe __complete $of fish $els[$first - 1] "cur:$wordToComplete" @prior 2>$null | Where-Object { $_ -notlike '@*' } | ForEach-Object {
       $p = $_ -split [char]9, 2
       , @($p[0], $(if ($p.Count -gt 1 -and $p[1]) { $p[1] } else { $p[0] }))
     })

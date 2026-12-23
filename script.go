@@ -499,6 +499,22 @@ func removeScriptCopy(a *Alias) {
 
 // completeScript prints completion candidates for `alm run <name> …` and
 // script aliases. usage: alm __complete script <zsh|fish|plain> <name> <cur> [prior...]
+func printCandidate(format string, c candidate) {
+	desc := strings.Join(strings.Fields(c.Desc), " ")
+	switch format {
+	case "zsh":
+		if desc != "" {
+			fmt.Printf("%s:%s\n", strings.ReplaceAll(c.Word, ":", `\:`), desc)
+		} else {
+			fmt.Println(strings.ReplaceAll(c.Word, ":", `\:`))
+		}
+	case "fish":
+		fmt.Printf("%s\t%s\n", c.Word, desc)
+	default:
+		fmt.Println(c.Word)
+	}
+}
+
 func completeScript(args []string) error {
 	if len(args) < 3 {
 		return nil
@@ -536,19 +552,7 @@ func completeScript(args []string) error {
 		"ALM_SCRIPT_ID=" + a.scriptID(), "ALM_SCRIPT_HOME=" + a.scriptHome()}
 	res := specFor(string(src)).complete(prior, cur, env)
 	for _, c := range res.Cands {
-		desc := strings.Join(strings.Fields(c.Desc), " ")
-		switch format {
-		case "zsh":
-			if desc != "" {
-				fmt.Printf("%s:%s\n", strings.ReplaceAll(c.Word, ":", `\:`), desc)
-			} else {
-				fmt.Println(strings.ReplaceAll(c.Word, ":", `\:`))
-			}
-		case "fish":
-			fmt.Printf("%s\t%s\n", c.Word, desc)
-		default:
-			fmt.Println(c.Word)
-		}
+		printCandidate(format, c)
 	}
 	if res.Files {
 		files()

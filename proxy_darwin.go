@@ -128,24 +128,29 @@ func serviceStart() error {
 	if err != nil {
 		return err
 	}
-	env := map[string]string{"PATH": os.Getenv("PATH")}
-	for _, k := range []string{"ALM_FILE", "XDG_CONFIG_HOME", "ALM_PROXY_DIR", "ALM_PROXY_HTTPS_PORT", "ALM_PROXY_HTTP_PORT", "ALM_PROXY_DNS_PORT", "DOCKER_HOST"} {
+	return agentStart(launchdLabel, plistPath(), []string{"proxy", "run"}, filepath.Join(d, "proxy.log"),
+		"ALM_FILE", "XDG_CONFIG_HOME", "ALM_PROXY_DIR", "ALM_PROXY_HTTPS_PORT", "ALM_PROXY_HTTP_PORT", "ALM_PROXY_DNS_PORT", "DOCKER_HOST")
+}
+
+// agentStart (re)starts a login service that runs `alm ARGS…` and keeps it
+// running. It passes on PATH and those of keep that are set.
+func agentStart(label, plistFile string, args []string, log string, keep ...string) error {
+	var envXML, argXML strings.Builder
+	for _, k := range append([]string{"PATH"}, keep...) {
 		if v := os.Getenv(k); v != "" {
-			env[k] = v
+			fmt.Fprintf(&envXML, "\t\t<key>%s</key><string>%s</string>\n", xmlEscape(k), xmlEscape(v))
 		}
 	}
-	var envXML strings.Builder
-	for k, v := range env {
-		fmt.Fprintf(&envXML, "\t\t<key>%s</key><string>%s</string>\n", xmlEscape(k), xmlEscape(v))
+	for _, a := range append([]string{serviceExe()}, args...) {
+		fmt.Fprintf(&argXML, "<string>%s</string>", xmlEscape(a))
 	}
-	log := filepath.Join(d, "proxy.log")
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>Label</key><string>%s</string>
 	<key>ProgramArguments</key>
-	<array><string>%s</string><string>proxy</string><string>run</string></array>
+	<array>%s</array>
 	<key>EnvironmentVariables</key>
 	<dict>
 %s	</dict>
@@ -156,18 +161,18 @@ func serviceStart() error {
 	<key>StandardErrorPath</key><string>%s</string>
 </dict>
 </plist>
-`, launchdLabel, xmlEscape(serviceExe()), envXML.String(), xmlEscape(log), xmlEscape(log))
-	if err := os.MkdirAll(filepath.Dir(plistPath()), 0o755); err != nil {
+`, xmlEscape(label), argXML.String(), envXML.String(), xmlEscape(log), xmlEscape(log))
+	if err := os.MkdirAll(filepath.Dir(plistFile), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(plistPath(), []byte(plist), 0o644); err != nil {
+	if err := os.WriteFile(plistFile, []byte(plist), 0o644); err != nil {
 		return err
 	}
 	domain := "gui/" + strconv.Itoa(os.Getuid())
-	_ = exec.Command("launchctl", "bootout", domain+"/"+launchdLabel).Run()
-	if out, err := exec.Command("launchctl", "bootstrap", domain, plistPath()).CombinedOutput(); err != nil {
+	_ = exec.Command("launchctl", "bootout", domain+"/"+label).Run()
+	if out, err := exec.Command("launchctl", "bootstrap", domain, plistFile).CombinedOutput(); err != nil {
 		// bootout can still be finishing; one retry.
-		if out2, err2 := exec.Command("launchctl", "bootstrap", domain, plistPath()).CombinedOutput(); err2 != nil {
+		if out2, err2 := exec.Command("launchctl", "bootstrap", domain, plistFile).CombinedOutput(); err2 != nil {
 			return fmt.Errorf("launchctl: %s %s", strings.TrimSpace(string(out)), strings.TrimSpace(string(out2)))
 		}
 	}
