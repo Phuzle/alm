@@ -56,7 +56,8 @@ func (a Alias) scriptHome() string {
 
 // newScriptID picks an id that can't collide with alm's own files.
 func newScriptID(name string) string {
-	if name == "scripts" || name == "aliases.json" {
+	switch name {
+	case "scripts", "aliases.json", "plugins", "proxy", "serve":
 		return name + "-script"
 	}
 	return name

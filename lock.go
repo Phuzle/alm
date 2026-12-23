@@ -31,11 +31,16 @@ func replaceFile(path string, data []byte, mode os.FileMode) error {
 	if err := os.WriteFile(tmp, data, mode); err != nil {
 		return err
 	}
-	err := os.Rename(tmp, path)
-	// Windows refuses while another process is reading the file.
+	return renameFile(tmp, path)
+}
+
+// renameFile is os.Rename, trying again for a second on Windows, which refuses
+// while another process (or a virus scanner) has the file open.
+func renameFile(from, to string) error {
+	err := os.Rename(from, to)
 	for i := 0; err != nil && runtime.GOOS == "windows" && i < 100; i++ {
 		time.Sleep(10 * time.Millisecond)
-		err = os.Rename(tmp, path)
+		err = os.Rename(from, to)
 	}
 	return err
 }

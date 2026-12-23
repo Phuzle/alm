@@ -32,7 +32,8 @@ const mcpInstructions = `alm manages the user's own shell aliases and scripts: s
 Use alm_list to see what exists before writing a one-off command; when an alias already does the job, run it with alm_run rather than re-implementing it.
 alm_show prints an alias's command or a script's full source, including its usage text and the subcommands it completes, so read it before running something unfamiliar.
 Scripts run without a terminal, so interactive prompts fail; pass explicit arguments (often -y, --first or a name) instead.
-Changes made with alm_set / alm_script / alm_remove apply to the user's open shells the next time they run any alm command, or in new shells.`
+Changes made with alm_set / alm_script / alm_remove apply to the user's open shells the next time they run any alm command, or in new shells.
+Tools named after anything else (alm_NAME_…) come from alm plugins the user installed.`
 
 type mcpOptions struct {
 	readOnly bool // only list and show
@@ -379,7 +380,12 @@ func mcpTools(o mcpOptions) []*mcpTool {
 		},
 	}
 	var out []*mcpTool
-	for _, t := range all {
+	seen := map[string]bool{}
+	for _, t := range append(all, pluginMCPTools()...) {
+		if seen[t.Name] {
+			continue
+		}
+		seen[t.Name] = true
 		if (o.readOnly && (t.writes || t.runs)) || (o.noRun && t.runs) {
 			continue
 		}

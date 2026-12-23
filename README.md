@@ -301,6 +301,23 @@ alm proxy open pr.git
 - Firefox, Node and Bun keep their own trust lists. For Node and Bun, set `NODE_EXTRA_CA_CERTS=~/.config/alm/proxy/ca.pem`.
 - Linux uses `/etc/hosts` for every name and a systemd user service. Windows isn't supported yet.
 
+## Plugins
+
+Plugins add commands to alm. Each one is a program of its own, with its own completions, AI tools and background services.
+
+```sh
+alm plugins install NAME                  # by phuzle, from github.com/phuzle/alm-NAME
+alm plugins install github.com/ORG/REPO   # anyone's; add @v1.2.0 for one release
+alm plugins ls
+alm plugins update                        # all of them, or name some
+alm plugins disable NAME                  # off, but still installed (enable turns it on)
+alm plugins rm NAME                       # its data stays, unless you add --purge
+```
+
+- If a plugin needs another one, alm shows it and installs both after a yes (or `--yes`). `--no-deps` fails instead. Optional extras are only mentioned.
+- Plugins run with your permissions, so install ones you trust.
+- To write one, see [docs/plugins.md](docs/plugins.md).
+
 ## Where data lives
 
 | | Path |
@@ -310,6 +327,7 @@ alm proxy open pr.git
 | Saved scripts | `scripts/` next to the store |
 | Script data | `<id>/` next to the store, passed to the script as `$ALM_SCRIPT_HOME` |
 | Proxy links and certificates | `proxy/` next to the store |
+| Plugins and their data | `plugins/` next to the store |
 | Servers (`alm serve`): state and logs | `serve/` next to the store |
 | Repo clones and checkouts | `$XDG_DATA_HOME/alm/serve`, default `~/.local/share/alm/serve` |
 | Override | `ALM_FILE=/path/to/aliases.json` |

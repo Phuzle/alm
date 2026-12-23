@@ -83,5 +83,34 @@ Set-Location $here
 alm rm hop | Out-Null
 Remove-Item -LiteralPath $hop, $dest.FullName -Recurse -ErrorAction SilentlyContinue
 
+# `alm plugins`, and a plugin (a shell script, so not on Windows).
+Check 'completes alm plugins' {
+  $c = TabExpansion2 -inputScript 'alm plugins ins' -cursorColumn 15
+  @($c.CompletionMatches.CompletionText) -contains 'install'
+}
+if ([Environment]::OSVersion.Platform -eq 'Unix') {
+  $env:ALM_PLUGIN_NO_SERVICES = '1'
+  $demo = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ("alm-demo-{0}" -f [guid]::NewGuid()))
+  [IO.File]::WriteAllText("$demo/plugin.json", '{"api":1,"name":"psdemo","version":"1.0.0","summary":"A demo","commands":[{"name":"psdemo","summary":"Try it","complete":true}]}')
+  [IO.File]::WriteAllText("$demo/alm-psdemo", "#!/bin/sh`n[ `$1 = __complete ] && { [ `$# -eq 3 ] && echo stay || echo after-`$4; exit; }`necho ""ran:`$*""`n")
+  chmod +x "$demo/alm-psdemo"
+  alm plugins install $demo.FullName 2>$null | Out-Null
+  Check 'runs a plugin' { (alm psdemo a b) -eq 'ran:psdemo a b' }
+  Check 'completes a plugin name' {
+    $c = TabExpansion2 -inputScript 'alm psd' -cursorColumn 7
+    @($c.CompletionMatches.CompletionText) -contains 'psdemo'
+  }
+  Check 'completes plugin words' {
+    $c = TabExpansion2 -inputScript 'alm psdemo st' -cursorColumn 13
+    @($c.CompletionMatches.CompletionText) -contains 'stay'
+  }
+  Check 'completes nested plugin words' {
+    $c = TabExpansion2 -inputScript 'alm psdemo go ' -cursorColumn 14
+    @($c.CompletionMatches.CompletionText) -contains 'after-go'
+  }
+  alm plugins rm psdemo --purge -y | Out-Null
+  Remove-Item -LiteralPath $demo.FullName -Recurse -ErrorAction SilentlyContinue
+}
+
 Remove-Item -LiteralPath $env:ALM_FILE -ErrorAction SilentlyContinue
 if ($failures.Count) { Write-Host "$($failures.Count) failure(s)"; exit 1 }
