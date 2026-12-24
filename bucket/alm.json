@@ -1,16 +1,16 @@
 {
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Permanent shell aliases you can list, disable and re-enable, with completions",
   "homepage": "https://github.com/phuzle/alm",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/phuzle/alm/releases/download/v0.10.0/alm_windows_amd64.zip",
-      "hash": "d2fa3e876488d206bcd651a7569edb5599876087456eab5386b2c88a64d61ab8"
+      "url": "https://github.com/phuzle/alm/releases/download/v0.11.0/alm_windows_amd64.zip",
+      "hash": "c2fe15cf1d9ba7a02bc7bb328cecb0525f5fac53ff3e6d164f259fd2c03d6396"
     },
     "arm64": {
-      "url": "https://github.com/phuzle/alm/releases/download/v0.10.0/alm_windows_arm64.zip",
-      "hash": "e49840afb7a7b80f1dbb0c42ed91a497b53e981c4411ee5e7a648c744e41106e"
+      "url": "https://github.com/phuzle/alm/releases/download/v0.11.0/alm_windows_arm64.zip",
+      "hash": "6577c1bfc16ab62184c9d3cd87e98ca007b442eecf5aa2562f11342aaeb6da4a"
     }
   },
   "bin": "alm.exe",
