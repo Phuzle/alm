@@ -81,7 +81,7 @@ Environment:
 | `ALM_PLUGIN_NAME`, `ALM_PLUGIN_API` | |
 | `ALM_CD_FILE` | when set, write a folder's path here to move the user's shell there (zsh, bash, fish) |
 
-**To use alm or another plugin, run it:** `"$ALM_BIN" serve ls --json`, `"$ALM_BIN" proxy :5173 app.localhost`. Don't edit files that belong to alm or to another plugin: their format can change, and commands wait for each other where edits would collide.
+**To use alm or another plugin, run it:** `"$ALM_BIN" serve ls --json`, `"$ALM_BIN" proxy :5173 app.localhost`. To set several links at once, use [`"$ALM_BIN" proxy apply`](../README.md#groups-several-links-in-one-step). Don't edit files that belong to alm or to another plugin: their format can change, and commands wait for each other where edits would collide.
 
 ### MCP tools
 

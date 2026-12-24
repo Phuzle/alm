@@ -291,6 +291,7 @@ alm proxy open pr.git
 
 - **Links are remembered**, in `~/.config/alm/proxy/routes.json`. Each request looks up where the source is now, so a serve instance restarted on another port, or a recreated container, keeps working. While it's down the name shows a page that reloads itself when it's back. A serve link is removed with `alm serve rm`, or `alm proxy rm`.
 - **`alm serve` can link as it starts**: `alm serve . --proxy=app.test --port=12345`. The name is kept with the server and shown in `alm serve ls`.
+- **One name can lead to several servers**: see [Rules](#rules-one-name-several-servers) and [Groups](#groups-several-links-in-one-step).
 - **Setup happens on first use.**
   - alm makes a local certificate authority and adds it to your login keychain. macOS asks for your password once.
   - Names ending in `.localhost` need nothing else. Any other made-up ending (`.git`, `.db`, `.test`) is pointed at alm's DNS (127.0.0.1:5354) in `/etc/resolver`, once per ending, after a macOS password dialog. New names in that ending then work without asking.
@@ -300,6 +301,56 @@ alm proxy open pr.git
 - `--host-header=target` sends `localhost:PORT` to the server instead of the name, for dev servers that only accept their own address. (Vite can also be told to allow the name, in its `server.allowedHosts` setting.)
 - Firefox, Node and Bun keep their own trust lists. For Node and Bun, set `NODE_EXTRA_CA_CERTS=~/.config/alm/proxy/ca.pem`.
 - Linux uses `/etc/hosts` for every name and a systemd user service. Windows isn't supported yet.
+- Upgrading alm doesn't restart the proxy. `alm proxy status` shows the version that is running, and `alm proxy restart` updates it. Adding a rule restarts one that is too old for rules.
+
+### Rules: one name, several servers
+
+A link has a default server. A rule sends some of its requests to another one:
+
+```sh
+alm proxy web shop.localhost                                  # the default
+alm proxy payments shop.localhost/api/pay                     # by path: /api/pay and everything under it
+alm proxy web-b shop.localhost --if-header 'X-Preview: b'     # by header
+alm proxy web-b shop.localhost --if-cookie preview=b          # by cookie
+alm proxy rm shop.localhost/api/pay                           # that rule only
+```
+
+- Conditions can be combined, and all of them must match. Values must match exactly.
+- When several rules match, the longest path wins, then one with a header, then one with a cookie.
+- The server gets the full path and the header. WebSockets follow the same rules.
+- If a rule's server is down, the request fails with a page that names it. It never falls back to the default.
+- Pages on one name share cookies and storage, whichever server answers. To keep logins apart, use separate names.
+
+### Groups: several links in one step
+
+`alm proxy apply NAME` makes a group exactly the list on stdin. It adds, changes and removes what is needed in one save, and a mistake in the list changes nothing.
+
+```sh
+alm proxy apply shop <<'EOF'
+{ "links": [
+  { "host": "shop.localhost", "source": "docker", "target": "shop-web-1:8080" },
+  { "host": "shop.localhost", "path": "/api", "source": "serve", "target": "api" },
+  { "host": "shop.localhost", "header": { "name": "X-Preview", "value": "b" }, "source": "port", "target": "5173" }
+] }
+EOF
+alm proxy ls --group shop          # only this group (add --json for scripts)
+alm proxy rm --group shop
+```
+
+- An entry without `path`, `header` or `cookie` is the link itself. It can also have `"http": true`, and any entry can have `"hostHeader": "target"`.
+- A link that was made by hand or belongs to another group is refused. `--take=HOSTNAME` moves it to this group.
+- A group can add rules to someone else's link. They go when that link is removed.
+
+### Headers your server gets
+
+| Header | Value |
+| --- | --- |
+| `Host` | the name in the address bar, or `localhost:PORT` with `--host-header=target` |
+| `X-Forwarded-Host` | the name in the address bar |
+| `X-Forwarded-Proto` | `https` or `http`, as the browser used |
+| `X-Forwarded-For` | the caller's address, normally `127.0.0.1` |
+
+The proxy sets the last three itself. A client's own values, and its `X-Forwarded-Port` and `Forwarded`, never reach your server. With Keycloak, use `KC_PROXY_HEADERS=xforwarded`.
 
 ## Plugins
 

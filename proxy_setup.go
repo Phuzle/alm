@@ -28,10 +28,7 @@ func proxyEnsure(st *proxyState, host string, quiet bool) error {
 	if err := ensureDNS(st, host, quiet); err != nil {
 		return err
 	}
-	if !proxyServing() {
-		return proxyRestart(quiet)
-	}
-	return nil
+	return ensureProxyRuns(false, quiet)
 }
 
 func ensureCA(quiet bool) error {
@@ -56,44 +53,46 @@ func ensureCA(quiet bool) error {
 // endings (.git, .db, .test) get a resolver for the whole ending, once; names
 // under real endings (.com, .dev) go in /etc/hosts one by one.
 func ensureDNS(st *proxyState, host string, quiet bool) error {
-	if strings.HasSuffix(host, ".localhost") {
+	inHosts, err := ensureName(host, quiet)
+	if i := st.find(host); err != nil || !inHosts || i < 0 || st.Routes[i].HostsFile {
+		return err
+	}
+	_, err = updateProxyState(func(now *proxyState) error {
+		if j := now.find(host); j >= 0 {
+			now.Routes[j].HostsFile = true
+		}
 		return nil
+	})
+	return err
+}
+
+// ensureName does the work, and reports whether the name went in /etc/hosts.
+func ensureName(host string, quiet bool) (inHosts bool, err error) {
+	if strings.HasSuffix(host, ".localhost") {
+		return false, nil
 	}
 	if addrs, err := net.LookupHost(host); err == nil && len(addrs) > 0 && isLocalAddr(addrs[0]) {
-		return nil
+		return false, nil
 	}
 	tld := tldOf(host)
 	real, err := isRealTLD(tld)
 	if err != nil {
-		return err
+		return false, err
 	}
-	i := st.find(host)
 	if real {
 		if !quiet {
 			fmt.Fprintf(os.Stderr, yellow(".%s is a real domain ending, so %s goes in /etc/hosts and hides the real site on this Mac (asks for your password)\n"), tld, host)
 		}
-		if err := hostsFileAdd(host); err != nil {
-			return err
-		}
-		if i >= 0 && !st.Routes[i].HostsFile {
-			st.Routes[i].HostsFile = true
-			_, err := updateProxyState(func(now *proxyState) error {
-				if j := now.find(host); j >= 0 {
-					now.Routes[j].HostsFile = true
-				}
-				return nil
-			})
-			return err
-		}
-		return nil
+		err := hostsFileAdd(host)
+		return err == nil, err
 	}
 	if dnsManaged(tld) {
-		return nil
+		return false, nil
 	}
 	if !quiet {
 		fmt.Fprintf(os.Stderr, dim("setting up .%s names to point at this Mac (asks for your password once for .%s)\n"), tld, tld)
 	}
-	return setupDNS(tld)
+	return false, setupDNS(tld)
 }
 
 func isLocalAddr(a string) bool {
@@ -230,6 +229,17 @@ func proxyStatus() error {
 		return red("no")
 	}
 	fmt.Println("running:     ", yes(proxyServing()), dim(serviceInfo()))
+	if proxyServing() {
+		v := runningProxy().Version
+		switch v {
+		case getVersion():
+		case "":
+			v = yellow("older than 0.11.0") + dim(" (alm proxy restart updates it)")
+		default:
+			v += dim(" (alm is " + getVersion() + "; alm proxy restart updates it)")
+		}
+		fmt.Println("version:     ", v)
+	}
 	_, err := os.Stat(certFile)
 	fmt.Println("certificate: ", yes(err == nil && caTrusted(certFile)), dim(certFile))
 	st, _ := loadProxyState()

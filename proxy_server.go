@@ -222,13 +222,14 @@ func (p *proxyServer) handler(isTLS bool) http.Handler {
 			http.Redirect(w, r, u, http.StatusPermanentRedirect)
 			return
 		}
+		rt = rt.pick(r)
 		res, err := resolveRoute(rt)
 		if err != nil {
 			if errors.Is(err, errGone) {
-				proxyPage(w, http.StatusBadGateway, host+": "+html.EscapeString(describeResolveErr(rt, err)), startHint(rt), true)
+				proxyPage(w, http.StatusBadGateway, html.EscapeString(rt.name()+": "+describeResolveErr(rt, err)), startHint(rt), true)
 				return
 			}
-			proxyPage(w, http.StatusBadGateway, host+": "+html.EscapeString(err.Error()), startHint(rt), true)
+			proxyPage(w, http.StatusBadGateway, html.EscapeString(rt.name()+": "+err.Error()), startHint(rt), true)
 			return
 		}
 		p.forward(rt, res.addr, isTLS).ServeHTTP(w, r)
@@ -251,7 +252,10 @@ func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) http.Handl
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
+			// These three are documented in the README; apps rely on them. The
+			// client's own values never get through.
 			pr.SetXForwarded()
+			pr.Out.Header.Del("X-Forwarded-Port")
 			if rt.HostHeader == "target" {
 				pr.Out.Host = "localhost:" + addr[strings.LastIndexByte(addr, ':')+1:]
 			} else {
@@ -259,6 +263,7 @@ func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) http.Handl
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			rt.addVary(resp.Header)
 			// Redirects the app makes to its own localhost address go to the public name.
 			if loc := resp.Header.Get("Location"); loc != "" {
 				port := addr[strings.LastIndexByte(addr, ':')+1:]
@@ -273,7 +278,7 @@ func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) http.Handl
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			proxyPage(w, http.StatusBadGateway, rt.Host+" isn't answering", startHint(rt), true)
+			proxyPage(w, http.StatusBadGateway, html.EscapeString(rt.name())+" isn't answering", startHint(rt), true)
 		},
 		ErrorLog: log.New(os.Stderr, "", log.LstdFlags),
 	}
@@ -365,6 +370,7 @@ func proxyRun() error {
 	pidFile := filepath.Join(d, "proxy.pid")
 	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
 	defer os.Remove(pidFile)
+	defer writeProxyInfo(d)()
 	log.Printf("alm proxy %s: https :%d, http :%d, dns 127.0.0.1:%d", getVersion(), proxyHTTPSPort(), proxyHTTPPort(), proxyDNSPort())
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)

@@ -94,11 +94,11 @@ func TestMCPProtocol(t *testing.T) {
 }
 
 func TestMCPModes(t *testing.T) {
+	tempStore(t) // not the plugins installed here
 	count := func(o mcpOptions) int { return len(mcpTools(o)) }
 	if count(mcpOptions{readOnly: true}) != 4 || count(mcpOptions{noRun: true}) != 13 || count(mcpOptions{}) != 15 {
 		t.Errorf("read-only %d, no-run %d, all %d", count(mcpOptions{readOnly: true}), count(mcpOptions{noRun: true}), count(mcpOptions{}))
 	}
-	tempStore(t)
 	s := &mcpSession{t: t, opts: mcpOptions{readOnly: true}}
 	s.call("alm_set", map[string]any{"name": "x", "command": "y"})
 	if e := s.replies()[1]["error"]; e == nil {
