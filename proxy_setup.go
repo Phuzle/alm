@@ -236,7 +236,7 @@ func proxyStatus() error {
 		case "":
 			v = yellow("older than 0.11.0") + dim(" (alm proxy restart updates it)")
 		default:
-			v += dim(" (alm is " + getVersion() + "; alm proxy restart updates it)")
+			v += dim(" (alm is " + getVersion() + "; it switches when no request is open, or now with: alm proxy restart)")
 		}
 		fmt.Println("version:     ", v)
 	}

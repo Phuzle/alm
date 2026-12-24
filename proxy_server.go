@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -346,21 +347,18 @@ func proxyRun() error {
 		},
 	}
 	errc := make(chan error, 3)
+	use := &proxyUse{}
+	secure := &http.Server{Handler: use.count(p.handler(true)), ReadHeaderTimeout: 10 * time.Second, ErrorLog: quietTLSLog()}
+	plain := &http.Server{Handler: use.count(p.handler(false)), ReadHeaderTimeout: 10 * time.Second}
 	hs, err := listenAll(proxyHTTPSPort())
 	if err != nil {
 		return fmt.Errorf("can't listen on port %d: %w", proxyHTTPSPort(), err)
 	}
-	go func() {
-		srv := &http.Server{Handler: p.handler(true), ReadHeaderTimeout: 10 * time.Second, ErrorLog: quietTLSLog()}
-		errc <- srv.Serve(tls.NewListener(hs, tlsConf))
-	}()
+	go func() { errc <- secure.Serve(tls.NewListener(hs, tlsConf)) }()
 	if h, err := listenAll(proxyHTTPPort()); err != nil {
 		log.Printf("port %d is busy, so http:// links and the https redirect are off: %v", proxyHTTPPort(), err)
 	} else {
-		go func() {
-			srv := &http.Server{Handler: p.handler(false), ReadHeaderTimeout: 10 * time.Second}
-			errc <- srv.Serve(h)
-		}()
+		go func() { errc <- plain.Serve(h) }()
 	}
 	dns, err := net.ListenPacket("udp", "127.0.0.1:"+strconv.Itoa(proxyDNSPort()))
 	if err != nil {
@@ -374,9 +372,19 @@ func proxyRun() error {
 	log.Printf("alm proxy %s: https :%d, http :%d, dns 127.0.0.1:%d", getVersion(), proxyHTTPSPort(), proxyHTTPPort(), proxyDNSPort())
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	upgraded := make(chan string)
+	if runtime.GOOS != "windows" { // it can't replace a running program
+		every, err := time.ParseDuration(os.Getenv("ALM_PROXY_UPGRADE_CHECK")) // tests
+		if err != nil || every <= 0 {
+			every = 30 * time.Second
+		}
+		go watchUpgrade(ownPath(), use, every, upgraded)
+	}
 	select {
 	case err := <-errc:
 		return err
+	case exe := <-upgraded:
+		return fmt.Errorf("couldn't start the upgraded alm: %w", become(exe, secure, plain))
 	case <-sig:
 		return nil
 	}
