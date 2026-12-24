@@ -28,10 +28,13 @@ type proxyRoute struct {
 	Target string `json:"target"` // serve name, container[:port], or port
 	HTTP   bool   `json:"http,omitempty"`
 	// HostHeader "target" sends localhost:PORT upstream instead of the public name.
-	HostHeader string    `json:"hostHeader,omitempty"`
-	HostsFile  bool      `json:"hostsFile,omitempty"` // resolved via /etc/hosts (a real TLD)
-	Added      time.Time `json:"added"`
+	HostHeader string      `json:"hostHeader,omitempty"`
+	HostsFile  bool        `json:"hostsFile,omitempty"` // resolved via /etc/hosts (a real TLD)
+	Added      time.Time   `json:"added"`
+	Group      string      `json:"group,omitempty"` // set by `alm proxy apply`
+	Rules      []proxyRule `json:"rules,omitempty"` // in the order they are tried
 
+	rule  string                     // the rule pick chose, for messages
 	extra map[string]json.RawMessage // fields a newer alm wrote; saved back as they are
 }
 
@@ -46,7 +49,7 @@ type proxyState struct {
 	extra map[string]json.RawMessage
 }
 
-var proxyRouteFields = []string{"host", "source", "target", "http", "hostHeader", "hostsFile", "added"}
+var proxyRouteFields = []string{"host", "source", "target", "http", "hostHeader", "hostsFile", "added", "group", "rules"}
 
 func (s *proxyState) UnmarshalJSON(b []byte) error {
 	var known struct {
@@ -371,7 +374,10 @@ func guessSource(target string) (string, error) {
 // --- command line ---------------------------------------------------------------
 
 const proxyUsage = `usage: alm proxy [--source=serve|docker|port] [--http] <target> <hostname>
-       alm proxy ls | rm <hostname|target…> | open <hostname> | url <hostname|target>
+       alm proxy <target> <hostname>[/path] [--if-header 'NAME: VALUE'] [--if-cookie NAME=VALUE]
+       alm proxy ls [--group NAME] [--json] | rm <hostname[/path]|target…> | rm --group NAME
+       alm proxy apply <group> [--take=HOSTNAME] < links.json
+       alm proxy open <hostname> | url <hostname|target>
        alm proxy setup | status | logs [-f] | restart | stop
 
   alm proxy prm pr.git                    link pr.git to the serve instance "prm"
@@ -379,6 +385,20 @@ const proxyUsage = `usage: alm proxy [--source=serve|docker|port] [--http] <targ
   alm proxy :5173 app.test                a port
   alm proxy :8080 http://api.test         plain HTTP instead of HTTPS (or --http)
 
+One name can lead to several servers. The first line sets the default, the
+others send some requests elsewhere:
+  alm proxy web shop.localhost
+  alm proxy payments shop.localhost/api/pay
+  alm proxy web-b shop.localhost --if-header 'X-Preview: b'
+The longest path wins, then a header, then a cookie. Remove one the same way:
+alm proxy rm shop.localhost/api/pay
+
+apply makes a group of links exactly the list on stdin, in one step:
+  {"links": [{"host": "shop.localhost", "source": "docker", "target": "web:8080"},
+             {"host": "shop.localhost", "path": "/api", "source": "port", "target": "4000"}]}
+A link can also have "header" or "cookie" ({"name": …, "value": …}).
+
+  --take=HOSTNAME        let the group take over this link from its owner
   --host-header=target   send localhost:PORT upstream instead of the hostname
   -q, --quiet            print only errors
 
@@ -393,9 +413,34 @@ func cmdProxy(args []string) error {
 		source, hostHeader  string
 		http, quiet, follow bool
 		json                bool
+		header, cookie      string
+		group               string
+		take                []string
 	}{}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if name, val, ok := strings.Cut(a, "="); slices.Contains([]string{"--if-header", "--if-cookie", "--group", "--take"}, name) {
+			if !ok {
+				if i++; i == len(args) {
+					return fmt.Errorf("%s needs a value\n\n%s", name, proxyUsage)
+				}
+				val = args[i]
+			}
+			if val == "" {
+				return fmt.Errorf("%s needs a value\n\n%s", name, proxyUsage)
+			}
+			switch name {
+			case "--if-header":
+				o.header = val
+			case "--if-cookie":
+				o.cookie = val
+			case "--group":
+				o.group = val
+			case "--take":
+				o.take = append(o.take, val)
+			}
+			continue
+		}
 		switch {
 		case a == "-h" || a == "--help":
 			fmt.Println(proxyUsage)
@@ -430,14 +475,43 @@ func cmdProxy(args []string) error {
 	if o.hostHeader != "" && o.hostHeader != "target" && o.hostHeader != "keep" {
 		return fmt.Errorf("--host-header is keep or target")
 	}
-	if len(pos) == 0 {
-		return proxyList(o.json)
+	sub := "ls"
+	if len(pos) > 0 {
+		sub = pos[0]
 	}
-	switch pos[0] {
+	switch sub {
 	case "ls", "list":
-		return proxyList(o.json)
 	case "rm", "remove", "unlink":
+		if o.group != "" && (len(pos) > 1 || o.header+o.cookie != "") {
+			return errors.New("remove a group or names, not both at once")
+		}
+	default:
+		if o.group != "" {
+			return errors.New("--group goes with ls and rm (alm proxy apply NAME makes a group)")
+		}
+	}
+	if len(o.take) > 0 && sub != "apply" {
+		return errors.New("--take goes with apply")
+	}
+	switch sub {
+	case "ls", "list":
+		return proxyList(o.json, o.group)
+	case "rm", "remove", "unlink":
+		if o.group != "" {
+			return proxySetGroup(o.group, nil, nil, o.quiet)
+		}
+		if o.header+o.cookie != "" {
+			return proxyRemoveRules(pos[1:], o.header, o.cookie, o.quiet)
+		}
 		return proxyRemove(pos[1:], o.source, o.quiet)
+	case "apply":
+		if len(pos) != 2 || o.header+o.cookie+o.source+o.hostHeader != "" || o.http {
+			return fmt.Errorf("usage: alm proxy apply <group> [--take=HOSTNAME] < links.json\n\n%s", proxyUsage)
+		}
+		if isTTY(os.Stdin) {
+			return errors.New("apply reads the list of links from stdin: alm proxy apply NAME < links.json")
+		}
+		return proxyApply(pos[1], os.Stdin, o.take, o.quiet)
 	case "open":
 		return proxyOpen(pos[1:])
 	case "url":
@@ -468,7 +542,7 @@ func cmdProxy(args []string) error {
 	if len(pos) != 2 {
 		return fmt.Errorf("give a target and a hostname\n\n%s", proxyUsage)
 	}
-	return proxyAdd(pos[0], pos[1], o.source, o.http, o.hostHeader, o.quiet)
+	return proxyAdd(pos[0], pos[1], o.source, o.http, o.hostHeader, o.quiet, o.header, o.cookie)
 }
 
 func isPortArg(a string) bool {
@@ -476,18 +550,24 @@ func isPortArg(a string) bool {
 	return strings.HasPrefix(a, ":") && err == nil
 }
 
-func proxyAdd(a, b, source string, http bool, hostHeader string, quiet bool) error {
+func proxyAdd(a, b, source string, http bool, hostHeader string, quiet bool, ifHeader, ifCookie string) error {
 	// Either order: the hostname is the one that parses as a name with a dot
 	// and isn't a known target.
 	target, hostArg := a, b
-	if _, _, err := parseHost(b); err != nil {
-		if _, _, err2 := parseHost(a); err2 == nil {
+	if _, _, _, err := parseLinkName(b); err != nil {
+		if _, _, _, err2 := parseLinkName(a); err2 == nil {
 			target, hostArg = b, a
 		}
 	}
-	host, schemeHTTP, err := parseHost(hostArg)
+	host, schemeHTTP, cond, err := parseLinkName(hostArg)
+	if err == nil {
+		err = cond.addFlags(ifHeader, ifCookie)
+	}
 	if err != nil {
 		return err
+	}
+	if !cond.empty() && http {
+		return errors.New("--http belongs on the link itself, not on a rule")
 	}
 	http = http || schemeHTTP
 	if source == "" {
@@ -495,21 +575,19 @@ func proxyAdd(a, b, source string, http bool, hostHeader string, quiet bool) err
 			return err
 		}
 	}
-	if source == "port" {
-		t := strings.TrimPrefix(target, ":")
-		if p, err := strconv.Atoi(t); err != nil || p < 1 || p > 65535 {
-			return fmt.Errorf("%s isn't a port", target)
-		}
-		target = t
+	if target, err = checkTarget(source, target); err != nil {
+		return err
 	}
-	r := proxyRoute{Host: host, Source: source, Target: target, HTTP: http, Added: time.Now().UTC().Truncate(time.Second)}
-	if hostHeader == "target" {
-		r.HostHeader = "target"
+	if hostHeader == "keep" {
+		hostHeader = ""
 	}
+	if !cond.empty() {
+		return proxyAddRule(host, proxyRule{proxyCond: cond, Source: source, Target: target, HostHeader: hostHeader, Added: time.Now().UTC().Truncate(time.Second)}, quiet)
+	}
+	r := proxyRoute{Host: host, Source: source, Target: target, HTTP: http, HostHeader: hostHeader, Added: time.Now().UTC().Truncate(time.Second)}
 	st, err := updateProxyState(func(st *proxyState) error {
 		if i := st.find(host); i >= 0 {
-			old := st.Routes[i]
-			r.Added, r.HostsFile, r.extra = old.Added, old.HostsFile, old.extra
+			r.keep(st.Routes[i])
 			st.Routes[i] = r
 		} else {
 			st.Routes = append(st.Routes, r)
@@ -583,14 +661,67 @@ func proxyRemove(keys []string, source string, quiet bool) error {
 	return nil
 }
 
-// remove drops the links matching keys and returns the ones in /etc/hosts.
+// proxyRemoveRules removes the rules with a header or cookie condition.
+func proxyRemoveRules(names []string, header, cookie string, quiet bool) error {
+	if len(names) == 0 {
+		return errors.New("usage: alm proxy rm <hostname>[/path] --if-header 'NAME: VALUE'")
+	}
+	_, err := updateProxyState(func(st *proxyState) error {
+		for _, n := range names {
+			host, _, cond, err := parseLinkName(n)
+			if err == nil {
+				err = cond.addFlags(header, cookie)
+			}
+			if err != nil {
+				return err
+			}
+			if !st.removeRule(host, cond, quiet) && !quiet {
+				fmt.Fprintln(os.Stderr, yellow("no rule "+cond.String()+" on "+host))
+			}
+		}
+		return nil
+	})
+	return err
+}
+
+func (st *proxyState) removeRule(host string, c proxyCond, quiet bool) bool {
+	i := st.find(host)
+	if i < 0 {
+		return false
+	}
+	j := st.Routes[i].ruleAt(c)
+	if j < 0 {
+		return false
+	}
+	st.Routes[i].Rules = slices.Delete(st.Routes[i].Rules, j, j+1)
+	if !quiet {
+		fmt.Println("removed the rule", host, c)
+	}
+	return true
+}
+
+// remove drops the links and rules matching keys and returns the names that
+// were in /etc/hosts.
 func (st *proxyState) remove(keys []string, source string, quiet bool) (hosts []string) {
 	for _, k := range keys {
-		before := len(st.Routes)
+		if h, _, c, err := parseLinkName(k); err == nil && !c.empty() {
+			if !st.removeRule(h, c, quiet) && !quiet {
+				fmt.Fprintln(os.Stderr, yellow("nothing linked as "+k))
+			}
+			continue
+		}
+		found := false
 		h, _, _ := parseHost(k)
+		is := func(s, target string) bool {
+			return (target == k || ":"+target == k) && (source == "" || s == source)
+		}
 		st.Routes = slices.DeleteFunc(st.Routes, func(r proxyRoute) bool {
-			hit := r.Host == h || ((r.Target == k || ":"+r.Target == k) && (source == "" || r.Source == source))
+			hit := r.Host == h || is(r.Source, r.Target)
 			if hit {
+				found = true
+				if !quiet {
+					sayLost(r.lostRules(r.Group))
+				}
 				if r.HostsFile {
 					hosts = append(hosts, r.Host)
 				}
@@ -600,7 +731,20 @@ func (st *proxyState) remove(keys []string, source string, quiet bool) (hosts []
 			}
 			return hit
 		})
-		if len(st.Routes) == before && !quiet && source == "" {
+		for i := range st.Routes {
+			r := &st.Routes[i]
+			r.Rules = slices.DeleteFunc(r.Rules, func(x proxyRule) bool {
+				hit := is(x.Source, x.Target)
+				if hit {
+					found = true
+					if !quiet {
+						fmt.Println("removed the rule", r.Host, x)
+					}
+				}
+				return hit
+			})
+		}
+		if !found && !quiet && source == "" {
 			fmt.Fprintln(os.Stderr, yellow("nothing linked as "+k))
 		}
 	}
@@ -628,58 +772,116 @@ func openURL(u string) error {
 	return nil
 }
 
-func proxyList(asJSON bool) error {
+// checked is where a target is now and whether it answers.
+type checked struct {
+	Status string `json:"status,omitempty"`
+	Addr   string `json:"addr,omitempty"`
+}
+
+func checkRoute(r proxyRoute) checked {
+	res, err := resolveRoute(r)
+	if errors.Is(err, errGone) {
+		return checked{Status: "gone"}
+	}
+	if err != nil {
+		return checked{Status: "down"}
+	}
+	c, err := net.DialTimeout("tcp", res.addr, 300*time.Millisecond)
+	if err != nil {
+		return checked{"down", res.addr}
+	}
+	c.Close()
+	return checked{"up", res.addr}
+}
+
+// proxyList prints every link, or with group only that group's links and
+// rules. A link of someone else that holds a rule of the group is listed
+// without being checked.
+func proxyList(asJSON bool, group string) error {
 	st, err := loadProxyState()
 	if err != nil {
 		return err
 	}
+	type ruleRow struct {
+		plainRule
+		checked
+	}
 	type row struct {
 		proxyRoute
-		URL    string `json:"url"`
-		Status string `json:"status"`
-		Addr   string `json:"addr,omitempty"`
+		URL string `json:"url"`
+		checked
+		Rules []*ruleRow `json:"rules,omitempty"` // in place of proxyRoute's
 	}
-	rows := make([]row, 0, len(st.Routes))
+	rows := []*row{}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8) // a container takes a docker command
+	check := func(r proxyRoute, to *checked) {
+		wg.Go(func() {
+			slots <- struct{}{}
+			*to = checkRoute(r)
+			<-slots
+		})
+	}
+	grouped := false
 	for _, r := range st.Routes {
-		rw := row{proxyRoute: r, URL: r.URL()}
-		res, err := resolveRoute(r)
-		switch {
-		case errors.Is(err, errGone):
-			rw.Status = "gone"
-		case err != nil:
-			rw.Status = "down"
-		default:
-			rw.Addr = res.addr
-			rw.Status = "down"
-			if c, err := net.DialTimeout("tcp", res.addr, 300*time.Millisecond); err == nil {
-				c.Close()
-				rw.Status = "up"
-			}
+		rw := &row{proxyRoute: r, URL: r.URL()}
+		mine := group == "" || r.Group == group
+		if mine {
+			check(r, &rw.checked)
 		}
-		rows = append(rows, rw)
+		for _, x := range r.Rules {
+			if group == "" || x.Group == group {
+				rr := &ruleRow{plainRule: plainRule(x)}
+				check(proxyRoute{Source: x.Source, Target: x.Target}, &rr.checked)
+				rw.Rules = append(rw.Rules, rr)
+			}
+			grouped = grouped || x.Group != ""
+		}
+		if mine || len(rw.Rules) > 0 {
+			rows = append(rows, rw)
+		}
+		grouped = grouped || r.Group != ""
 	}
+	wg.Wait()
 	if asJSON {
-		b, _ := json.MarshalIndent(rows, "", "  ")
+		b, err := json.MarshalIndent(rows, "", "  ")
 		fmt.Println(string(b))
-		return nil
+		return err
 	}
 	if len(rows) == 0 {
-		fmt.Println(dim("nothing linked yet: alm proxy <serve name|container|:port> <hostname>"))
+		if group != "" {
+			fmt.Println(dim("nothing in the group " + group))
+		} else {
+			fmt.Println(dim("nothing linked yet: alm proxy <serve name|container|:port> <hostname>"))
+		}
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "URL\tSOURCE\tTARGET\tNOW\tSTATUS")
-	for _, r := range rows {
-		st := r.Status
-		switch st {
+	line := func(name, source, target, group string, c checked) {
+		st := orDash(c.Status)
+		switch c.Status {
 		case "up":
 			st = green(st)
 		case "down":
 			st = yellow(st)
-		default:
+		case "gone":
 			st = red(st)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.URL, r.Source, r.Target, orDash(r.Addr), st)
+		if grouped {
+			source = orDash(group) + "\t" + source
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, source, target, orDash(c.Addr), st)
+	}
+	if grouped {
+		fmt.Fprintln(w, "URL\tGROUP\tSOURCE\tTARGET\tNOW\tSTATUS")
+	} else {
+		fmt.Fprintln(w, "URL\tSOURCE\tTARGET\tNOW\tSTATUS")
+	}
+	for _, r := range rows {
+		line(r.URL, r.Source, r.Target, r.Group, r.checked)
+		for _, x := range r.Rules {
+			line("  ↳ "+x.String(), x.Source, x.Target, x.Group, x.checked)
+		}
 	}
 	w.Flush()
 	if !proxyServing() {
@@ -719,6 +921,11 @@ func completeProxy(prev []string, emit func(name, desc string)) {
 		}
 		for _, r := range st.Routes {
 			emit(r.Host, r.Source+" "+r.Target)
+			for _, x := range r.Rules {
+				if sub != "open" && sub != "url" && x.Header == nil && x.Cookie == nil {
+					emit(r.Host+x.Path, x.Source+" "+x.Target)
+				}
+			}
 		}
 	}
 	switch sub {
@@ -731,7 +938,7 @@ func completeProxy(prev []string, emit func(name, desc string)) {
 			return // after a target, the hostname is new
 		}
 	}
-	for _, c := range [][2]string{{"ls", "List links"}, {"rm", "Unlink a name"}, {"open", "Open a name in the browser"}, {"url", "Print a link's URL"}, {"setup", "Trust the certificate, set up DNS, start at login"}, {"status", "Is the proxy running"}, {"logs", "Show the proxy's log"}, {"restart", "Restart the proxy"}, {"stop", "Stop the proxy"}} {
+	for _, c := range [][2]string{{"ls", "List links"}, {"rm", "Unlink a name"}, {"apply", "Set a group of links in one step"}, {"open", "Open a name in the browser"}, {"url", "Print a link's URL"}, {"setup", "Trust the certificate, set up DNS, start at login"}, {"status", "Is the proxy running"}, {"logs", "Show the proxy's log"}, {"restart", "Restart the proxy"}, {"stop", "Stop the proxy"}} {
 		emit(c[0], c[1])
 	}
 	if es, err := os.ReadDir(serveInstancesDir()); err == nil {

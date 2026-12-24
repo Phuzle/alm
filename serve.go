@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -1012,7 +1013,7 @@ func serveURL(s *serveInst) string {
 }
 
 func linkServeProxy(s *serveInst, host string) {
-	if err := proxyAdd(s.Name, host, "serve", false, "", true); err != nil {
+	if err := proxyAdd(s.Name, host, "serve", false, "", true, "", ""); err != nil {
 		say(dim("couldn't link " + host + " (alm proxy): " + err.Error()))
 		return
 	}
@@ -1023,7 +1024,14 @@ func linkServeProxy(s *serveInst, host string) {
 }
 
 func unlinkServeProxy(name string) {
-	if _, err := proxyLookup(name, "serve"); err == nil {
+	st, err := loadProxyState()
+	if err != nil {
+		return
+	}
+	is := func(source, target string) bool { return source == "serve" && target == name }
+	if slices.ContainsFunc(st.Routes, func(r proxyRoute) bool {
+		return is(r.Source, r.Target) || slices.ContainsFunc(r.Rules, func(x proxyRule) bool { return is(x.Source, x.Target) })
+	}) {
 		proxyRemove([]string{name}, "serve", true)
 	}
 }

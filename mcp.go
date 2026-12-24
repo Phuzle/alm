@@ -342,17 +342,25 @@ func mcpTools(o mcpOptions) []*mcpTool {
 		},
 		{
 			Name: "alm_proxy_list", Title: "List proxy links",
-			Description: "List the hostnames `alm proxy` serves (like https://pr.git), what each points at (a serve instance, a Docker container or a port), where that is now, and whether it answers.",
-			InputSchema: schema(nil, map[string]any{}),
-			Annotations: ro, run: func(map[string]any) (string, error) { return almChange("proxy", "ls", "--json") },
+			Description: "List the hostnames `alm proxy` serves (like https://pr.git), what each points at (a serve instance, a Docker container or a port), where that is now, and whether it answers. rules are requests of a link that go to another target.",
+			InputSchema: schema(nil, map[string]any{"group": str("Only this group's links and rules (faster)")}),
+			Annotations: ro, run: func(a map[string]any) (string, error) {
+				args := []string{"proxy", "ls", "--json"}
+				if g := argString(a, "group"); g != "" {
+					args = append(args, "--group="+g)
+				}
+				return almChange(args...)
+			},
 		},
 		{
 			Name: "alm_proxy_link", Title: "Link a hostname",
-			Description: "Give a local server an https name: `alm proxy TARGET HOSTNAME`. target is a serve instance name, a Docker container (container:PORT picks a port) or a port like :5173. The link follows the source when it restarts on another port. A new domain ending (.git, .db…) or a real one (.com) shows the user a macOS password dialog once; names ending in .localhost need none.",
+			Description: "Give a local server an https name: `alm proxy TARGET HOSTNAME`. target is a serve instance name, a Docker container (container:PORT picks a port) or a port like :5173. The link follows the source when it restarts on another port. A new domain ending (.git, .db…) or a real one (.com) shows the user a macOS password dialog once; names ending in .localhost need none. To send only some requests of a linked name elsewhere, add a path to the hostname (app.localhost/api), if_header or if_cookie; the longest path wins, then header, then cookie.",
 			InputSchema: schema([]string{"target", "hostname"}, map[string]any{
-				"target":   str("serve instance name, Docker container, or :port"),
-				"hostname": str("Hostname such as pr.git or app.localhost (http://name for plain HTTP)"),
-				"source":   map[string]any{"type": "string", "enum": []string{"serve", "docker", "port"}, "description": "What target is (guessed when left out)"},
+				"target":    str("serve instance name, Docker container, or :port"),
+				"hostname":  str("Hostname such as pr.git or app.localhost (http://name for plain HTTP)"),
+				"source":    map[string]any{"type": "string", "enum": []string{"serve", "docker", "port"}, "description": "What target is (guessed when left out)"},
+				"if_header": str("Only requests with this header, as NAME: VALUE"),
+				"if_cookie": str("Only requests with this cookie, as NAME=VALUE"),
 			}),
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 			run: func(a map[string]any) (string, error) {
@@ -360,21 +368,26 @@ func mcpTools(o mcpOptions) []*mcpTool {
 				if s := argString(a, "source"); s != "" {
 					args = append(args, "--source="+s)
 				}
+				args = append(args, proxyCondArgs(a)...)
 				return almChange(append(args, "--", argString(a, "target"), argString(a, "hostname"))...)
 			},
 			writes: true,
 		},
 		{
 			Name: "alm_proxy_unlink", Title: "Unlink hostnames",
-			Description: "Remove proxy links by hostname or by target.",
-			InputSchema: schema([]string{"names"}, map[string]any{"names": strs("Hostnames or targets")}),
+			Description: "Remove proxy links by hostname or by target. hostname/path, if_header or if_cookie remove only that rule of the link.",
+			InputSchema: schema([]string{"names"}, map[string]any{
+				"names":     strs("Hostnames, hostname/path or targets"),
+				"if_header": str("Remove the rule for this header, as NAME: VALUE"),
+				"if_cookie": str("Remove the rule for this cookie, as NAME=VALUE"),
+			}),
 			Annotations: map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
 			run: func(a map[string]any) (string, error) {
 				names, err := argStrings(a, "names")
 				if err != nil || len(names) == 0 {
 					return "", errors.New("names is required")
 				}
-				return almChange(append([]string{"proxy", "rm"}, names...)...)
+				return almChange(append(append([]string{"proxy", "rm"}, proxyCondArgs(a)...), append([]string{"--"}, names...)...)...)
 			},
 			writes: true,
 		},
@@ -564,6 +577,16 @@ func mcpRename(a map[string]any) (string, error) {
 }
 
 // almChange runs a mutating alm command and returns what it printed.
+func proxyCondArgs(a map[string]any) (out []string) {
+	if h := argString(a, "if_header"); h != "" {
+		out = append(out, "--if-header="+h)
+	}
+	if c := argString(a, "if_cookie"); c != "" {
+		out = append(out, "--if-cookie="+c)
+	}
+	return out
+}
+
 func almChange(args ...string) (string, error) {
 	out, err := almOutput(context.Background(), "", args...)
 	return strings.TrimSpace(out), err
