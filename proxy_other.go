@@ -15,3 +15,5 @@ func hostsFileRemove([]string) error { return errProxyOS }
 func serviceStart() error            { return errProxyOS }
 func serviceStop() error             { return errProxyOS }
 func serviceInfo() string            { return "(not supported here)" }
+
+func canServe(string) error { return nil }

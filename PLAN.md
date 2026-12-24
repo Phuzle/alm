@@ -120,11 +120,17 @@ A test holds all of this in place.
 
 ## The running proxy must understand rules
 
-Upgrading alm doesn't restart the proxy in the background. On 24 Dec 2026, alm was v0.10.0 here while the running proxy was still v0.9.0. An old proxy would ignore rules and send everything to the default, with no error.
+In v0.11.0, upgrading alm didn't restart the proxy in the background. On 24 Dec 2026, alm was v0.10.0 here while the running proxy was still v0.9.0. An old proxy would ignore rules and send everything to the default, with no error.
 
 - The proxy records its version when it starts, and `alm proxy status` shows it.
 - Adding a rule restarts an older proxy first. Open connections drop for a moment; browsers and dev servers reconnect.
 - Plain links and groups without rules work with an old proxy, so they never cause a restart.
+
+**Since then, the proxy switches by itself.** It looks at its own program file every 30 seconds. When the file has been replaced by an alm that runs, it waits until no request is open and becomes the new program, with the same process id.
+
+- Connections that never end, like live reload, hold it back for at most 12 hours. Cutting them makes some pages reload, which could lose what was typed.
+- An alm that doesn't run is ignored, and the log says so.
+- On Linux, a new file isn't allowed to use ports 80 and 443 until an administrator says so. The proxy checks first and stays on the old version, instead of stopping.
 
 `routes.json` keeps its format: rules are stored inside their link. alm v0.10.0 keeps them when it changes the file; v0.9.0 and older drop them.
 

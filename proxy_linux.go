@@ -5,7 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 )
 
 // Linux: certificates go in the system store, every name goes in /etc/hosts,
@@ -82,3 +84,20 @@ func serviceStop() error {
 }
 
 func serviceInfo() string { return "(systemd user service alm-proxy)" }
+
+// canServe reports whether the program at exe may listen on the proxy's ports.
+// An upgrade replaces the file, and with it the permission serviceStart gave.
+func canServe(exe string) error {
+	port := min(proxyHTTPSPort(), proxyHTTPPort())
+	first := 1024
+	if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_unprivileged_port_start"); err == nil {
+		first, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+	if port >= first || os.Geteuid() == 0 {
+		return nil
+	}
+	if n, err := syscall.Getxattr(exe, "security.capability", nil); err == nil && n > 0 {
+		return nil
+	}
+	return fmt.Errorf("the new file isn't allowed to use port %d yet (alm proxy restart sets that up)", port)
+}

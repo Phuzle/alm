@@ -190,3 +190,5 @@ func serviceInfo() string {
 	}
 	return "(not set up: alm proxy setup)"
 }
+
+func canServe(string) error { return nil }
