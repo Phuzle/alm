@@ -297,7 +297,8 @@ func TestProxyGroupAtOnce(t *testing.T) {
 			}
 			st, err := loadProxyState()
 			if err != nil {
-				continue // Windows, while the file is being replaced
+				t.Errorf("reading while others write: %v", err)
+				return
 			}
 			seen := map[string]int{}
 			for _, r := range st.Routes {

@@ -588,7 +588,7 @@ func runningProxy() (i proxyInfo) {
 	if err != nil {
 		return i
 	}
-	b, err := os.ReadFile(proxyInfoFile(d))
+	b, err := readShared(proxyInfoFile(d))
 	if err != nil || json.Unmarshal(b, &i) != nil || !processAlive(i.PID) {
 		return proxyInfo{}
 	}

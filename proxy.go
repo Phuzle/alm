@@ -169,7 +169,7 @@ func loadProxyState() (*proxyState, error) {
 		return nil, err
 	}
 	st := &proxyState{}
-	b, err := os.ReadFile(filepath.Join(d, "routes.json"))
+	b, err := readShared(filepath.Join(d, "routes.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}

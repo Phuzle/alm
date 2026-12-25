@@ -247,7 +247,7 @@ func readPlugins() []*plugin {
 		if !e.IsDir() || !pluginNameRe.MatchString(e.Name()) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(d, e.Name(), "state.json"))
+		b, err := readShared(filepath.Join(d, e.Name(), "state.json"))
 		if err != nil {
 			continue // only data left from a removed plugin
 		}
