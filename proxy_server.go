@@ -167,6 +167,17 @@ func (t *routeTable) get(host string) (proxyRoute, bool) {
 	return proxyRoute{}, false
 }
 
+// all returns the current routes; ok is false when they couldn't be read.
+func (t *routeTable) all() (routes []proxyRoute, ok bool) {
+	t.reload()
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	for _, r := range t.routes {
+		routes = append(routes, r)
+	}
+	return routes, t.routes != nil
+}
+
 func (t *routeTable) reload() {
 	fi, err := os.Stat(t.file)
 	if err != nil {
@@ -200,6 +211,7 @@ func (t *routeTable) reload() {
 type proxyServer struct {
 	routes *routeTable
 	ca     *proxyCA
+	used   *activity
 }
 
 func hostOnly(h string) string {
@@ -233,7 +245,15 @@ func (p *proxyServer) handler(isTLS bool) http.Handler {
 			proxyPage(w, http.StatusBadGateway, html.EscapeString(rt.name()+": "+err.Error()), startHint(rt), true)
 			return
 		}
-		p.forward(rt, res.addr, isTLS).ServeHTTP(w, r)
+		answered, done := p.used.start(rt)
+		defer done()
+		f := p.forward(rt, res.addr, isTLS)
+		modify := f.ModifyResponse
+		f.ModifyResponse = func(resp *http.Response) error {
+			answered()
+			return modify(resp)
+		}
+		f.ServeHTTP(w, r)
 	})
 }
 
@@ -247,7 +267,7 @@ func startHint(r proxyRoute) string {
 	return "Nothing answers on port " + html.EscapeString(r.Target) + ". This page reloads when it's back."
 }
 
-func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) http.Handler {
+func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) *httputil.ReverseProxy {
 	target := &url.URL{Scheme: "http", Host: addr}
 	public := rt.URL()
 	return &httputil.ReverseProxy{
@@ -335,7 +355,7 @@ func proxyRun() error {
 	if err != nil {
 		return err
 	}
-	p := &proxyServer{routes: &routeTable{file: filepath.Join(d, "routes.json")}, ca: ca}
+	p := &proxyServer{routes: &routeTable{file: filepath.Join(d, "routes.json")}, ca: ca, used: newActivity(d)}
 	tlsConf := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -368,7 +388,13 @@ func proxyRun() error {
 	pidFile := filepath.Join(d, "proxy.pid")
 	_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600)
 	defer os.Remove(pidFile)
+	if routes, ok := p.routes.all(); ok {
+		p.used.sync(routes)
+	}
+	_ = p.used.save() // before the next line says it's there
+	defer p.used.save()
 	defer writeProxyInfo(d)()
+	go p.used.keepSaving(p.routes)
 	log.Printf("alm proxy %s: https :%d, http :%d, dns 127.0.0.1:%d", getVersion(), proxyHTTPSPort(), proxyHTTPPort(), proxyDNSPort())
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -384,6 +410,7 @@ func proxyRun() error {
 	case err := <-errc:
 		return err
 	case exe := <-upgraded:
+		_ = p.used.save()
 		return fmt.Errorf("couldn't start the upgraded alm: %w", become(exe, secure, plain))
 	case <-sig:
 		return nil

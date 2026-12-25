@@ -342,7 +342,7 @@ func mcpTools(o mcpOptions) []*mcpTool {
 		},
 		{
 			Name: "alm_proxy_list", Title: "List proxy links",
-			Description: "List the hostnames `alm proxy` serves (like https://pr.git), what each points at (a serve instance, a Docker container or a port), where that is now, and whether it answers. rules are requests of a link that go to another target.",
+			Description: "List the hostnames `alm proxy` serves (like https://pr.git), what each points at (a serve instance, a Docker container or a port), where that is now, and whether it answers. rules are requests of a link that go to another target. lastRequest is when it was last used (unknown if trackedSince is missing too).",
 			InputSchema: schema(nil, map[string]any{"group": str("Only this group's links and rules (faster)")}),
 			Annotations: ro, run: func(a map[string]any) (string, error) {
 				args := []string{"proxy", "ls", "--json"}

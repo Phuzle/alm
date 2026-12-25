@@ -69,7 +69,7 @@ alm proxy rm shop.localhost                                      # the link and 
 - **A rule needs a link.** A name with no default target is refused.
 - **If a rule's server is down, the request fails** with a page naming it. It never falls back to the default, which would quietly show the wrong version.
 - **WebSockets follow the same rules**, so a dev server's live reload reaches the same server as its page.
-- **Caching:** for names with header or cookie rules, the proxy adds `Vary` to responses. Otherwise the browser could reuse one version's files for another. Still to be checked with a real extension, since those add headers in their own way.
+- **Caching:** for names with header or cookie rules, the proxy adds `Vary` to responses. Otherwise the browser could reuse one version's files for another. Checked in Chrome on 25 Dec 2026 with a header added by a real extension: two tabs on one address never got each other's cached files.
 
 Pages on one name share cookies, storage and service workers, whichever server answers. Rules can't change that. Use separate names to keep logins apart.
 
@@ -136,4 +136,13 @@ In v0.11.0, upgrading alm didn't restart the proxy in the background. On 24 Dec 
 
 A plugin that uses rules or groups sets `"alm": "0.11.0"`.
 
-**Left out:** wildcard names, matching by pattern, rewriting paths, last-request times (preview's R7) and connections from the Docker bridge. None is needed yet.
+**Left out:** wildcard names, matching by pattern, rewriting paths, and connections from the Docker bridge. None is needed yet.
+
+# When a link was last used
+
+**Status: approved on 25 Dec 2026 and built, for v0.13.0.** Asked for by the preview plugin (its R7), so it can put idle previews to sleep. The README has the fields and how to read them.
+
+- The proxy counts in memory and saves to `activity.json` every 10 seconds if something changed, and when it stops. `alm proxy ls` reads that file, but only while a proxy that keeps it is running.
+- A request counts once a server answers it. The page for a server that is down reloads every 2 seconds, and counting that would keep a sleeping preview awake.
+- `trackedSince` is there for links nobody ever opened. Without it, "never used" and "not known" would look the same.
+- There is no access log. Times and counts are enough, and they don't record what someone looked at.
