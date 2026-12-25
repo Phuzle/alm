@@ -802,14 +802,20 @@ func proxyList(asJSON bool, group string) error {
 	if err != nil {
 		return err
 	}
+	used := map[string]linkActivity{}
+	if d, err := proxyDir(); err == nil && runningProxy().Used {
+		used = readActivity(d)
+	}
 	type ruleRow struct {
 		plainRule
 		checked
+		linkActivity
 	}
 	type row struct {
 		proxyRoute
 		URL string `json:"url"`
 		checked
+		linkActivity
 		Rules []*ruleRow `json:"rules,omitempty"` // in place of proxyRoute's
 	}
 	rows := []*row{}
@@ -824,14 +830,14 @@ func proxyList(asJSON bool, group string) error {
 	}
 	grouped := false
 	for _, r := range st.Routes {
-		rw := &row{proxyRoute: r, URL: r.URL()}
+		rw := &row{proxyRoute: r, URL: r.URL(), linkActivity: used[r.activityKey()]}
 		mine := group == "" || r.Group == group
 		if mine {
 			check(r, &rw.checked)
 		}
 		for _, x := range r.Rules {
 			if group == "" || x.Group == group {
-				rr := &ruleRow{plainRule: plainRule(x)}
+				rr := &ruleRow{plainRule: plainRule(x), linkActivity: used[activityKey(r.Host, x.String(), x.Source, x.Target)]}
 				check(proxyRoute{Source: x.Source, Target: x.Target}, &rr.checked)
 				rw.Rules = append(rw.Rules, rr)
 			}
@@ -857,7 +863,8 @@ func proxyList(asJSON bool, group string) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	line := func(name, source, target, group string, c checked) {
+	now := time.Now()
+	line := func(name, source, target, group string, c checked, a linkActivity) {
 		st := orDash(c.Status)
 		switch c.Status {
 		case "up":
@@ -870,17 +877,23 @@ func proxyList(asJSON bool, group string) error {
 		if grouped {
 			source = orDash(group) + "\t" + source
 		}
+		if len(used) > 0 {
+			st = a.used(now) + "\t" + st
+		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, source, target, orDash(c.Addr), st)
 	}
+	head := "URL\tSOURCE\tTARGET\tNOW\tSTATUS"
 	if grouped {
-		fmt.Fprintln(w, "URL\tGROUP\tSOURCE\tTARGET\tNOW\tSTATUS")
-	} else {
-		fmt.Fprintln(w, "URL\tSOURCE\tTARGET\tNOW\tSTATUS")
+		head = strings.Replace(head, "SOURCE", "GROUP\tSOURCE", 1)
 	}
+	if len(used) > 0 {
+		head = strings.Replace(head, "STATUS", "USED\tSTATUS", 1)
+	}
+	fmt.Fprintln(w, head)
 	for _, r := range rows {
-		line(r.URL, r.Source, r.Target, r.Group, r.checked)
+		line(r.URL, r.Source, r.Target, r.Group, r.checked, r.linkActivity)
 		for _, x := range r.Rules {
-			line("  ↳ "+x.String(), x.Source, x.Target, x.Group, x.checked)
+			line("  ↳ "+x.String(), x.Source, x.Target, x.Group, x.checked, x.linkActivity)
 		}
 	}
 	w.Flush()

@@ -567,12 +567,13 @@ type proxyInfo struct {
 	PID     int    `json:"pid"`
 	Version string `json:"version"`
 	Rules   bool   `json:"rules"`
+	Used    bool   `json:"used"` // keeps activity.json
 }
 
 func proxyInfoFile(d string) string { return filepath.Join(d, "running.json") }
 
 func writeProxyInfo(d string) (remove func()) {
-	b, _ := json.Marshal(proxyInfo{os.Getpid(), getVersion(), true})
+	b, _ := json.Marshal(proxyInfo{os.Getpid(), getVersion(), true, true})
 	_ = replaceFile(proxyInfoFile(d), b, 0o600)
 	return func() {
 		if i := runningProxy(); i.PID == os.Getpid() { // not the next one's

@@ -341,6 +341,22 @@ alm proxy rm --group shop
 - A link that was made by hand or belongs to another group is refused. `--take=HOSTNAME` moves it to this group.
 - A group can add rules to someone else's link. They go when that link is removed.
 
+### When a link was last used
+
+`alm proxy ls` has a `USED` column, and `alm proxy ls --json` gives each link and each rule these fields:
+
+| Field | Value |
+| --- | --- |
+| `lastRequest` | when its server last answered a request, or a connection to it ended. Missing if that hasn't happened |
+| `openConnections` | requests and WebSockets that are open now |
+| `trackedSince` | when alm started counting for this link and target |
+
+- To see how long a link has been idle: if `openConnections` is 0, count from the later of `lastRequest` and `trackedSince`.
+- All three are missing when it isn't known: the proxy isn't running, is older than 0.13.0, or the link is a few seconds old.
+- Times can be 10 seconds behind. They survive a restart of the proxy. Pointing a link at another target starts it afresh.
+- Requests that no server answered don't count. Neither does traffic that doesn't go through the proxy, such as one container calling another.
+- alm saves only these times and counts, in `~/.config/alm/proxy/activity.json`. It keeps no log of the pages you visit.
+
 ### Headers your server gets
 
 | Header | Value |
