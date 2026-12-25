@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -48,7 +47,7 @@ func activityFile(d string) string { return filepath.Join(d, "activity.json") }
 
 func readActivity(d string) map[string]linkActivity {
 	var m map[string]linkActivity
-	b, err := os.ReadFile(activityFile(d))
+	b, err := readShared(activityFile(d))
 	if err != nil || json.Unmarshal(b, &m) != nil {
 		return nil
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,6 +33,17 @@ func replaceFile(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return renameFile(tmp, path)
+}
+
+// readShared is os.ReadFile for a file that replaceFile writes. It tries again
+// for a second on Windows, which refuses while the file is being replaced.
+func readShared(path string) ([]byte, error) {
+	b, err := os.ReadFile(path)
+	for i := 0; err != nil && !errors.Is(err, os.ErrNotExist) && runtime.GOOS == "windows" && i < 100; i++ {
+		time.Sleep(10 * time.Millisecond)
+		b, err = os.ReadFile(path)
+	}
+	return b, err
 }
 
 // renameFile is os.Rename, trying again for a second on Windows, which refuses
