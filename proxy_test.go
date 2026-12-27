@@ -352,3 +352,54 @@ func TestProxyPageIcon(t *testing.T) {
 		t.Errorf("page:\n%s", b)
 	}
 }
+
+// Vite and others that listen on "localhost" may get only [::1].
+func TestProxyIPv6Only(t *testing.T) {
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 here")
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	if c, err := net.Dial("tcp", "127.0.0.1:"+port); err == nil {
+		c.Close()
+		t.Skip("something else has the port on 127.0.0.1")
+	}
+	back := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			http.Redirect(w, r, "http://[::1]:"+port+"/new", 302)
+			return
+		}
+		io.WriteString(w, "six")
+	})}
+	go back.Serve(l)
+	defer back.Close()
+
+	proxyTestEnv(t)
+	mustProxy(t, ":"+port, "http://six.test")
+	d, _ := proxyDir()
+	h := (&proxyServer{routes: &routeTable{file: filepath.Join(d, "routes.json")}}).handler(false)
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "six.test"
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := get("/"); w.Code != 200 || w.Body.String() != "six" {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if loc := get("/old").Header().Get("Location"); !strings.HasPrefix(loc, "http://six.test") || !strings.HasSuffix(loc, "/new") {
+		t.Errorf("redirected to %q", loc)
+	}
+	if c := checkRoute(proxyRoute{Source: "port", Target: port}); c != (checked{"up", "[::1]:" + port}) {
+		t.Errorf("listed as %+v", c)
+	}
+	n, _ := strconv.Atoi(port)
+	if !portBusy(n) || !portAnswers(n) {
+		t.Error("alm serve doesn't see it")
+	}
+	back.Close()
+	if c := checkRoute(proxyRoute{Source: "port", Target: port}); c != (checked{"down", "127.0.0.1:" + port}) {
+		t.Errorf("once stopped: %+v", c)
+	}
+}

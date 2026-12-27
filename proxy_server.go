@@ -269,10 +269,17 @@ func startHint(r proxyRoute) string {
 	return "Nothing answers on port " + html.EscapeString(r.Target) + ". This page reloads when it's back."
 }
 
+var localTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = dialLocal
+	return t
+}()
+
 func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) *httputil.ReverseProxy {
 	target := &url.URL{Scheme: "http", Host: addr}
 	public := rt.URL()
 	return &httputil.ReverseProxy{
+		Transport: localTransport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			// These three are documented in the README; apps rely on them. The
@@ -290,7 +297,7 @@ func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) *httputil.
 			// Redirects the app makes to its own localhost address go to the public name.
 			if loc := resp.Header.Get("Location"); loc != "" {
 				port := addr[strings.LastIndexByte(addr, ':')+1:]
-				for _, h := range []string{"localhost:" + port, "127.0.0.1:" + port} {
+				for _, h := range []string{"localhost:" + port, "127.0.0.1:" + port, "[::1]:" + port} {
 					for _, s := range []string{"http://", "https://"} {
 						if strings.HasPrefix(loc, s+h) {
 							resp.Header.Set("Location", public+strings.TrimPrefix(loc, s+h))

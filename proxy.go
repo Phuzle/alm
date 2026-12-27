@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -786,12 +787,14 @@ func checkRoute(r proxyRoute) checked {
 	if err != nil {
 		return checked{Status: "down"}
 	}
-	c, err := net.DialTimeout("tcp", res.addr, 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	c, err := dialLocal(ctx, "tcp", res.addr)
 	if err != nil {
 		return checked{"down", res.addr}
 	}
-	c.Close()
-	return checked{"up", res.addr}
+	defer c.Close()
+	return checked{"up", c.RemoteAddr().String()}
 }
 
 // proxyList prints every link, or with group only that group's links and
