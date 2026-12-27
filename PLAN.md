@@ -146,3 +146,12 @@ A plugin that uses rules or groups sets `"alm": "0.11.0"`.
 - A request counts once a server answers it. The page for a server that is down reloads every 2 seconds, and counting that would keep a sleeping preview awake.
 - `trackedSince` is there for links nobody ever opened. Without it, "never used" and "not known" would look the same.
 - There is no access log. Times and counts are enough, and they don't record what someone looked at.
+
+# HTTP/2 for browsers
+
+**Status: built on 27 Dec 2026, for v0.14.0.** Asked for by the preview plugin (its R8), whose web app keeps several streams open.
+
+- Browsers allow about 6 HTTP/1.1 connections per address, over all tabs. In Chrome, a page with 12 event streams got only 6 of them, and its next request hung. With HTTP/2 all 12 worked.
+- Browsers open WebSockets on a separate HTTP/1.1 connection, so nothing changes for them.
+- Streams needed no change: Go's proxy passes on event streams and answers of unknown length at once, and alm sets no time limit on them. A test keeps it that way.
+- An open stream is an open request, so the proxy puts off switching to an upgraded alm while one is open, for up to 12 hours.

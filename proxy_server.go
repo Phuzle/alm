@@ -368,13 +368,13 @@ func proxyRun() error {
 	}
 	errc := make(chan error, 3)
 	use := &proxyUse{}
-	secure := &http.Server{Handler: use.count(p.handler(true)), ReadHeaderTimeout: 10 * time.Second, ErrorLog: quietTLSLog()}
+	secure := &http.Server{Handler: use.count(p.handler(true)), ReadHeaderTimeout: 10 * time.Second, ErrorLog: quietTLSLog(), TLSConfig: tlsConf}
 	plain := &http.Server{Handler: use.count(p.handler(false)), ReadHeaderTimeout: 10 * time.Second}
 	hs, err := listenAll(proxyHTTPSPort())
 	if err != nil {
 		return fmt.Errorf("can't listen on port %d: %w", proxyHTTPSPort(), err)
 	}
-	go func() { errc <- secure.Serve(tls.NewListener(hs, tlsConf)) }()
+	go func() { errc <- secure.ServeTLS(hs, "", "") }() // offers HTTP/2 too
 	if h, err := listenAll(proxyHTTPPort()); err != nil {
 		log.Printf("port %d is busy, so http:// links and the https redirect are off: %v", proxyHTTPPort(), err)
 	} else {

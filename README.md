@@ -301,6 +301,7 @@ alm proxy open pr.git
 - `--host-header=target` sends `localhost:PORT` to the server instead of the name, for dev servers that only accept their own address. (Vite can also be told to allow the name, in its `server.allowedHosts` setting.)
 - Firefox, Node and Bun keep their own trust lists. For Node and Bun, set `NODE_EXTRA_CA_CERTS=~/.config/alm/proxy/ca.pem`.
 - Linux uses `/etc/hosts` for every name and a systemd user service. Windows isn't supported yet.
+- Browsers get HTTP/2 on `https://` links, so a page can keep many live streams open at once. Your server still gets HTTP/1.1. Event streams and other streamed answers arrive as they are sent, and WebSockets work.
 - After you upgrade alm, the proxy switches to the new version by itself, within about a minute, once no request is open. An open live-reload connection can hold it back for up to 12 hours. `alm proxy status` shows the version that is running, and `alm proxy restart` switches at once. Two cases need that command: a proxy from 0.11.0 or older, and Linux, where a new file first needs permission for ports 80 and 443.
 
 ### Rules: one name, several servers
