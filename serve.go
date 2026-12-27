@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -243,22 +244,41 @@ func parseServeOpts(args []string) (*serveOpts, error) {
 
 // ------------------------------------------------------------------ ports --
 
-func portBusy(p int) bool {
-	for _, h := range []string{"127.0.0.1", "::1"} {
-		c, err := net.DialTimeout("tcp", net.JoinHostPort(h, strconv.Itoa(p)), 200*time.Millisecond)
-		if err == nil {
-			c.Close()
-			return true
+// dialLocal connects to a server on this computer. One that listens on
+// "localhost" may have only 127.0.0.1 or only ::1 (Vite does that), so for a
+// 127.0.0.1 address it tries ::1 next.
+func dialLocal(ctx context.Context, network, addr string) (net.Conn, error) {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		if port, ok := strings.CutPrefix(addr, "127.0.0.1:"); ok {
+			if c6, err6 := d.DialContext(ctx, network, "[::1]:"+port); err6 == nil {
+				return c6, nil
+			}
 		}
 	}
-	return false
+	return c, err
+}
+
+func dialPort(p int, timeout time.Duration) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return dialLocal(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(p))
+}
+
+func portBusy(p int) bool {
+	c, err := dialPort(p, 300*time.Millisecond)
+	if err == nil {
+		c.Close()
+	}
+	return err == nil
 }
 
 // portAnswers: does something behind the port answer? Docker's port
 // forwarder accepts at once and hangs up while the container's server is
 // still starting, so a plain connect isn't enough for containers.
 func portAnswers(p int) bool {
-	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)), 300*time.Millisecond)
+	c, err := dialPort(p, 300*time.Millisecond)
 	if err != nil {
 		return false
 	}
