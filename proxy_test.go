@@ -343,3 +343,12 @@ func TestProxyKeepsUnknownFields(t *testing.T) {
 		t.Errorf("a newer file should still be readable: %v", err)
 	}
 }
+
+func TestProxyPageIcon(t *testing.T) {
+	w := httptest.NewRecorder()
+	proxyPage(w, 502, "shop isn't answering", "Start it", true)
+	b := w.Body.String()
+	if !strings.HasPrefix(string(icon16), "<svg") || !strings.Contains(b, `<link rel="icon" href="`+iconURL+`">`) || !strings.Contains(b, "<h1>shop isn't answering</h1><p>Start it</p>") {
+		t.Errorf("page:\n%s", b)
+	}
+}
