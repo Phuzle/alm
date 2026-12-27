@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const launchdLabel = "dev.alm.proxy"
@@ -168,21 +169,39 @@ func agentStart(label, plistFile string, args []string, log string, keep ...stri
 	if err := os.WriteFile(plistFile, []byte(plist), 0o644); err != nil {
 		return err
 	}
-	domain := "gui/" + strconv.Itoa(os.Getuid())
-	_ = exec.Command("launchctl", "bootout", domain+"/"+label).Run()
-	if out, err := exec.Command("launchctl", "bootstrap", domain, plistFile).CombinedOutput(); err != nil {
-		// bootout can still be finishing; one retry.
-		if out2, err2 := exec.Command("launchctl", "bootstrap", domain, plistFile).CombinedOutput(); err2 != nil {
-			return fmt.Errorf("launchctl: %s %s", strings.TrimSpace(string(out)), strings.TrimSpace(string(out2)))
-		}
+	return agentLoad(label, plistFile)
+}
+
+func launchdDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
+
+// agentLoad starts the service, after stopping the one that runs.
+func agentLoad(label, plistFile string) error {
+	if err := agentStop(label); err != nil {
+		return err
+	}
+	out, err := exec.Command("launchctl", "bootstrap", launchdDomain(), plistFile).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("launchctl: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
-func serviceStop() error {
-	_ = exec.Command("launchctl", "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+launchdLabel).Run()
+// agentStop stops the service and waits until it's gone. bootout returns before
+// that, and until then launchd refuses to start it again (error 5). launchd
+// itself kills a service that takes too long to stop.
+func agentStop(label string) error {
+	service := launchdDomain() + "/" + label
+	_ = exec.Command("launchctl", "bootout", service).Run()
+	for end := time.Now().Add(30 * time.Second); exec.Command("launchctl", "print", service).Run() == nil; {
+		if time.Now().After(end) {
+			return fmt.Errorf("%s is still stopping; try again in a moment", label)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	return nil
 }
+
+func serviceStop() error { return agentStop(launchdLabel) }
 
 func serviceInfo() string {
 	if isFile(plistPath()) {
