@@ -1,3 +1,5 @@
+<img src="assets/icon.svg" width="80" height="80" alt="">
+
 # alm
 
 **Permanent shell aliases you can list, disable and re-enable, with tab completion.**

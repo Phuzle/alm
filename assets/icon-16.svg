@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- The same on a 16 px grid, for browser tabs. -->
+  <rect width="16" height="16" rx="3.5" fill="#10443A"/>
+  <circle cx="6" cy="8" r="3" fill="none" stroke="#F3FBF7" stroke-width="2"/>
+  <rect x="10" y="4" width="3" height="8" rx=".5" fill="#2BD48F"/>
+</svg>

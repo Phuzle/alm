@@ -7,6 +7,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	_ "embed"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/pem"
 	"errors"
@@ -305,6 +307,13 @@ func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) *httputil.
 	}
 }
 
+//go:embed assets/icon-16.svg
+var icon16 []byte
+
+// iconURL is alm's icon as a data: URL. The page's address belongs to an app,
+// so the page can't point at a file there.
+var iconURL = "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(icon16)
+
 func proxyPage(w http.ResponseWriter, code int, title, body string, retry bool) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -313,11 +322,11 @@ func proxyPage(w http.ResponseWriter, code int, title, body string, retry bool) 
 	if retry {
 		refresh = `<meta http-equiv="refresh" content="2">`
 	}
-	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8">%s<title>%s</title>
+	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8">%s<title>%s</title><link rel="icon" href="%s">
 <style>body{font:15px/1.5 -apple-system,system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#fafafa;color:#222}
 main{max-width:34rem;padding:2rem}h1{font-size:1.2rem;margin:0 0 .5rem}code{background:#eee;padding:.1rem .35rem;border-radius:4px}
 small{color:#888}@media(prefers-color-scheme:dark){body{background:#151515;color:#ddd}code{background:#2a2a2a}}</style></head>
-<body><main><h1>%s</h1><p>%s</p><small>alm proxy</small></main></body></html>`, refresh, title, title, body)
+<body><main><h1>%s</h1><p>%s</p><small>alm proxy</small></main></body></html>`, refresh, title, iconURL, title, body)
 }
 
 // loopbackOnly closes connections from other machines: the ports are bound on

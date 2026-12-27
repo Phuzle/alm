@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- "Cursor a": the letter a, with a terminal cursor as its stem. -->
+  <rect width="64" height="64" rx="15" fill="#10443A"/>
+  <circle cx="26" cy="32" r="12.5" fill="none" stroke="#F3FBF7" stroke-width="9"/>
+  <rect x="43" y="15" width="11" height="34" rx="2" fill="#2BD48F"/>
+</svg>
