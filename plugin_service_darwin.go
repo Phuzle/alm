@@ -2,9 +2,7 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 )
 
 const pluginServicesWork = true
@@ -21,6 +19,6 @@ func pluginServiceStart(plugin, service, log string) error {
 
 func pluginServiceRemove(plugin, service string) {
 	label, plist := pluginAgent(plugin, service)
-	_ = exec.Command("launchctl", "bootout", "gui/"+strconv.Itoa(os.Getuid())+"/"+label).Run()
+	_ = agentStop(label)
 	_ = os.Remove(plist)
 }
