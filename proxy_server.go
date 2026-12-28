@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -272,8 +273,45 @@ func startHint(r proxyRoute) string {
 var localTransport = func() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DialContext = dialLocal
+	// Go keeps 2 idle connections per server and closes the rest. With many
+	// requests at once nearly each one then opens its own, and a closed one
+	// holds its port for 30 seconds: macOS runs out of its 16384.
+	t.MaxIdleConns, t.MaxIdleConnsPerHost = 0, 512
+	// Below the 5 seconds after which Node and uvicorn hang up, so a request
+	// doesn't go out on a connection the server is just closing.
+	t.IdleConnTimeout = 4 * time.Second
 	return t
 }()
+
+// failLog says why requests to a link fail, at most once per link and reason
+// every 10 seconds.
+type failLog struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+var proxyFails failLog
+
+func (l *failLog) add(link string, err error) {
+	if errors.Is(err, context.Canceled) { // the browser went away
+		return
+	}
+	reason := err.Error()
+	if op := (*net.OpError)(nil); errors.As(err, &op) { // without the ports, which differ each time
+		reason = op.Op + ": " + op.Err.Error()
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now, key := time.Now(), link+"\x00"+reason
+	if now.Sub(l.last[key]) < 10*time.Second {
+		return
+	}
+	if l.last == nil || len(l.last) > 1000 {
+		l.last = map[string]time.Time{}
+	}
+	l.last[key] = now
+	log.Printf("%s isn't answering: %s", link, reason)
+}
 
 func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) *httputil.ReverseProxy {
 	target := &url.URL{Scheme: "http", Host: addr}
@@ -308,6 +346,7 @@ func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) *httputil.
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			proxyFails.add(rt.name(), err)
 			proxyPage(w, http.StatusBadGateway, html.EscapeString(rt.name())+" isn't answering", startHint(rt), true)
 		},
 		ErrorLog: log.New(os.Stderr, "", log.LstdFlags),

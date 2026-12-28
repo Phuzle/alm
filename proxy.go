@@ -260,9 +260,10 @@ type resolved struct {
 	note string
 }
 
-var dockerCache sync.Map // target → cachedAddr
+var dockerCache sync.Map // target → *cachedAddr
 
 type cachedAddr struct {
+	mu   sync.Mutex // held while asking docker, so requests at once ask only once
 	addr string
 	err  error
 	at   time.Time
@@ -282,15 +283,19 @@ func resolveRoute(r proxyRoute) (resolved, error) {
 		}
 		return resolved{addr: "127.0.0.1:" + port}, nil
 	case "docker":
-		if c, ok := dockerCache.Load(r.Target); ok {
-			ca := c.(cachedAddr)
-			if time.Since(ca.at) < 5*time.Second {
-				return resolved{addr: ca.addr}, ca.err
-			}
+		c, _ := dockerCache.LoadOrStore(r.Target, &cachedAddr{})
+		ca := c.(*cachedAddr)
+		ca.mu.Lock()
+		defer ca.mu.Unlock()
+		keep := 5 * time.Second
+		if ca.err != nil {
+			keep = time.Second // it may be starting
 		}
-		addr, err := dockerAddr(r.Target)
-		dockerCache.Store(r.Target, cachedAddr{addr, err, time.Now()})
-		return resolved{addr: addr}, err
+		if ca.at.IsZero() || time.Since(ca.at) >= keep {
+			ca.addr, ca.err = dockerAddr(r.Target)
+			ca.at = time.Now()
+		}
+		return resolved{addr: ca.addr}, ca.err
 	}
 	return resolved{}, fmt.Errorf("unknown source %q", r.Source)
 }
