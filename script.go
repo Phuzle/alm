@@ -58,15 +58,17 @@ set -euo pipefail
 //	alm script <file>             name taken from the file name
 //	alm script <name> < file.sh   from stdin / a pipe
 //	alm script <name>             paste it (or --edit to open $EDITOR)
-var scriptValueFlags = map[string]string{"-m": "note", "--note": "note", "--shell": "shell", "-a": "as", "--as": "as"}
 
 func cmdScript(args []string) error {
-	flags, pos := splitFlagsWith(args, false, scriptValueFlags)
-	link, edit := has(flags, "l", "link"), has(flags, "e", "edit")
-	as := flags["as"]
-	if as == "" {
-		as = flags["a"]
+	p, err := parseArgs("script", commonOpts+"-l,--link -e,--edit -m,--message,--note= --shell= -a,--as=", args, false)
+	if err != nil {
+		return err
 	}
+	return quietly(p.has("quiet"), func() error { return saveScript(p) })
+}
+
+func saveScript(p *parsedArgs) error {
+	pos, link, edit, as := p.pos, p.has("link"), p.has("edit"), p.get("as")
 	piped := !isTTY(os.Stdin)
 	var name, file string
 	if as != "" && len(pos) == 1 && !isFile(pos[0]) {
@@ -138,7 +140,7 @@ func cmdScript(args []string) error {
 		oldCopy = prev.scriptFile()
 	}
 
-	sc := Script{Linked: link, Shell: flags["shell"]}
+	sc := Script{Linked: link, Shell: p.get("shell")}
 	if link {
 		abs, err := filepath.Abs(file)
 		if err != nil {
@@ -172,7 +174,7 @@ func cmdScript(args []string) error {
 	if link && oldCopy != "" {
 		os.Remove(oldCopy)
 	}
-	created, err := s.SetScript(name, sc, flags["note"])
+	created, err := s.SetScript(name, sc, p.get("note"))
 	if err != nil {
 		return err
 	}

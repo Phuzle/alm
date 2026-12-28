@@ -80,30 +80,47 @@ For packaged installs, completion files are also installed system-wide. You can 
 
 ### Listing
 
-`alm ls` works like `docker ps` and takes the `ls` letters you already know. Combine them: `alm ls -ltrah`.
+Every list works the same way: `alm ls`, `alm serve ls`, `alm proxy ls`, `alm plugins ls` and `alm install ls`. A plain `ls` shows what's active, and says how many it left out; `-a` shows everything.
+
+| List | Active means |
+| --- | --- |
+| `alm ls` | enabled |
+| `alm serve ls` | running or starting |
+| `alm proxy ls` | its server answers now (a link counts when one of its rules does) |
+| `alm plugins ls` | on, including broken ones |
+| `alm install ls` | made for this system |
 
 | Flag | Does |
 | --- | --- |
-| `-a` / `-d` | all aliases / disabled only |
-| `-l` | long format: adds STATUS and UPDATED |
-| `-t` | sort by last change, newest first |
-| `-r` | reverse the order |
+| `-a`, `--all` | everything |
+| `-d`, `--inactive` | only the rest: disabled, stopped, not up, off |
+| `-f`, `--filter key=value` | any column, like `name=`, `status=` or `source=`; a word alone matches the name |
+| `--format` | `table`, `json` (one object per line), or a Go template |
+| `--json` | one JSON array, with every detail |
+| `-q`, `-1`, `--names` | names only |
+| `-l`, `--long` | more columns |
+| `-t` / `-r` | newest first (last change, start or use) / reverse the order |
 | `-h` | human-readable times (`3d ago`) |
-| `-1`, `-q`, `--names` | names only |
-| `--no-trunc` | don't shorten long commands and notes |
-| `-f`, `--filter key=value` | `name=`, `type=alias\|script\|linked`, `status=enabled\|disabled`, `command=`, `note=` |
-| `--format` | `table`, `json`, or a Go template |
-| `--json` | the full stored records |
+| `--no-trunc` | don't shorten long values |
 
-Filters match substrings, or globs when the value has `*`, `?` or `[`, ignoring case. Repeat a key to match any of its values; different keys must all match. A status filter includes disabled aliases on its own.
+Letters combine: `alm ls -ltrah`. `alm serve ls --help` shows that list's filters and fields, and so on for the others. Filters match substrings, or globs when the value has `*`, `?` or `[`, ignoring case. Repeat a key to match any of its values; different keys must all match. A status filter looks at everything, as if with `-a`.
 
 ```sh
 alm ls -f type=script                        # just script aliases
 alm ls -f 'name=git*' -f note=deploy         # name starts with git AND note mentions deploy
-alm ls --format '{{.Name}}: {{.Command}}'    # fields: .Name .Type .Status .Command .Note .Path .Created .Updated
-alm ls --format 'table {{.Name}}\t{{.Updated}}'
-alm ls --format json | jq -r .Name
+alm ls --format '{{.Name}}: {{.Command}}'
+alm serve ls -f status=stopped -q            # names of the stopped servers
+alm serve ls --format 'table {{.Name}}\t{{.Port}}\t{{.Dir}}'
+alm proxy ls -a --json | jq -r '.[].host'    # every link, up or not
 ```
+
+### Options that work everywhere
+
+- `-q`, `--quiet` prints only errors, and `-y`, `--yes` answers yes, for every command that changes something.
+- `alm serve logs` and `alm proxy logs` take `-f` (follow) and `-n LINES`.
+- `alm serve stop`, `restart` and `rm` take several names. `stop` and `restart` also take `--all`.
+- Subcommands have the same other names everywhere: `list` for `ls`, `remove` or `delete` for `rm`, `log` for `logs`, `upgrade` or `pull` for `update`.
+- `--name VALUE` and `--name=VALUE` are the same, short flags combine, and an option a command doesn't have is an error.
 
 Other flags: `import --force` / `import --disabled`.
 
@@ -148,7 +165,7 @@ Scripts complete their own arguments in zsh, bash, fish and PowerShell (PowerShe
 ```sh
 alm install                    # pick from the list (enter alone takes the highlighted one)
 alm install ff dbstudio        # or name them; this also works without a terminal
-alm install --list             # what's there, and what you already have
+alm install ls             # what's there, and what you already have
 alm install colima --as cpw    # save one under another name
 alm install --all --no-setup   # everything for this OS, without the setup steps
 ```
@@ -230,7 +247,7 @@ alm serve github.com/org/app@release:latest    # the newest GitHub release
 alm serve https://github.com/org/app/pull/123  # a pull request (or --pr 123)
 alm serve https://github.com/org/mono/tree/main/apps/web   # one folder of a monorepo (or --subdir)
 alm serve . --proxy=app.test       # also at https://app.test (alm proxy); follows new ports
-alm serve ls                       # NAME  URL  STATUS  UPTIME  MODE  SOURCE  COMMAND
+alm serve ls                       # the running ones (-a: also stopped)
 alm serve logs web -f              # follow its output
 alm serve pull app                 # newest commit of its branch; reinstall if needed; restart
 alm serve cd app                   # go to its folder (the checkout, for a repo)
@@ -286,7 +303,7 @@ alm proxy prm pr.git                       # the serve instance "prm" (the sourc
 alm proxy --source=docker pg pg.db         # a container; container:PORT picks one of its ports
 alm proxy :5173 app.test                   # a port
 alm proxy :8080 http://api.test            # plain HTTP instead of HTTPS (or --http)
-alm proxy ls                               # URL  SOURCE  TARGET  NOW  STATUS
+alm proxy ls                               # the links that are up (-a: every link)
 alm proxy rm app.test
 alm proxy open pr.git
 ```
@@ -336,7 +353,7 @@ alm proxy apply shop <<'EOF'
   { "host": "shop.localhost", "header": { "name": "X-Preview", "value": "b" }, "source": "port", "target": "5173" }
 ] }
 EOF
-alm proxy ls --group shop          # only this group (add --json for scripts)
+alm proxy ls -a --group shop       # only this group (add --json for scripts)
 alm proxy rm --group shop
 ```
 
@@ -346,7 +363,7 @@ alm proxy rm --group shop
 
 ### When a link was last used
 
-`alm proxy ls` has a `USED` column, and `alm proxy ls --json` gives each link and each rule these fields:
+`alm proxy ls` has a `USED` column, and `alm proxy ls -a --json` gives each link and each rule these fields:
 
 | Field | Value |
 | --- | --- |
@@ -378,7 +395,7 @@ Plugins add commands to alm. Each one is a program of its own, with its own comp
 ```sh
 alm plugins install NAME                  # by phuzle, from github.com/phuzle/alm-NAME
 alm plugins install github.com/ORG/REPO   # anyone's; add @v1.2.0 for one release
-alm plugins ls
+alm plugins ls                     # the ones that are on (-a: all)
 alm plugins update                        # all of them, or name some
 alm plugins disable NAME                  # off, but still installed (enable turns it on)
 alm plugins rm NAME                       # its data stays, unless you add --purge

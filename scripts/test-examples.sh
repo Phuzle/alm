@@ -175,10 +175,10 @@ expect "serve: fastapi" "uvicorn main:app --reload --port \$PORT" "$(detect "$tm
 expect "serve: unknown mode" "alm: no 'start' here. $proj can run: dev preview" "$(alm serve start "$proj" -y 2>&1 | sed "s|$(cd "$proj" && pwd -P)|$proj|")"
 if command -v python3 >/dev/null && command -v lsof >/dev/null; then
   alm serve run "$tmp/proj-site" -n web -p 39123 -- python3 -m http.server '$PORT' --bind 127.0.0.1 >/dev/null 2>&1
-  expect "serve run: listens in the background" "web running" "$(alm serve ls 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
+  expect "serve run: listens in the background" "web running" "$(alm serve ls -a 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
   expect "serve url" "http://localhost:39123" "$(alm serve url web)"
   alm serve stop web >/dev/null 2>&1
-  expect "serve stop" "web stopped" "$(alm serve ls 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
+  expect "serve stop" "web stopped" "$(alm serve ls -a 2>/dev/null | awk '$1 == "web" { print $1, $3 }')"
 fi
 if command -v git >/dev/null && command -v python3 >/dev/null; then
   repo="$tmp/repo"; mkdir -p "$repo/dist"; echo v1 > "$repo/dist/index.html"

@@ -25,7 +25,7 @@ type usedRow struct {
 
 func listUsed(t *testing.T) map[string]linkActivity {
 	t.Helper()
-	out, err := almCmd("proxy", "ls", "--json").Output()
+	out, err := almCmd("proxy", "ls", "-a", "--json").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestProxyActivity(t *testing.T) {
 	if n := len(readActivity(d)); n != 3 {
 		t.Errorf("%d entries saved, want 3 without the removed link", n)
 	}
-	if out, _ := almCmd("proxy", "ls").Output(); !strings.Contains(string(out), "USED") || !strings.Contains(string(out), "1h ago") || !strings.Contains(string(out), "not yet") {
+	if out, _ := almCmd("proxy", "ls", "-a").Output(); !strings.Contains(string(out), "USED") || !strings.Contains(string(out), "1h ago") || !strings.Contains(string(out), "not yet") {
 		t.Errorf("table:\n%s", out)
 	}
 	os.WriteFile(activityFile(d), []byte("{"), 0o600)

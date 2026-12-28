@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -15,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -36,14 +34,15 @@ port, and manage them.
   alm serve run [DIR] -- CMD…   run your own command; $PORT holds the port
   alm serve detect [DIR]        show what each mode would run, start nothing
 
-  alm serve ls [--json]         list servers: url, status, uptime, source
-  alm serve stop [NAME|PORT]    stop one (default: the ones started from here); --all stops every one
-  alm serve restart [NAME]      stop and start again, same command and port
-  alm serve logs [NAME] [-f]    show (or follow) its output
+  alm serve ls [-a]             list the running servers; -a also the stopped ones
+                                (filters and formats: alm serve ls --help)
+  alm serve stop [NAME|PORT…]   stop them (default: the ones started from here; --all: every one)
+  alm serve restart [NAME…]     stop and start again, same command and port (--all: every running one)
+  alm serve logs [NAME]         show its output (-f follows it, -n LINES)
   alm serve open [NAME]         open it in the browser
   alm serve url [NAME]          print its address
   alm serve cd [NAME]           go to its folder (a repo's checkout)
-  alm serve pull [NAME]         update a repo to its branch's newest commit (or newest release),
+  alm serve pull [NAME]         (or update) move a repo to its branch's newest commit (or newest release),
                                 reinstall packages if they changed, restart it
   alm serve rm NAME… [--purge]  stop it and forget it (--purge also deletes a repo's checkout)
   alm serve prune               forget every stopped server, and clones nothing uses
@@ -68,6 +67,7 @@ Options when starting:
   -d, --dup         start another copy even if this folder and mode is already running
   -y, --yes         don't ask; use the last choice for this folder, else the first option
                     whose tools are installed (and run a new repo without asking)
+  -q, --quiet       print only errors
   -w, --wait SECS   wait this long for it to listen (default 60; 0 = don't wait)
   --fg              run in the foreground instead
   -o, --open        open it in the browser once it's up
@@ -88,12 +88,30 @@ close the terminal. State and logs live in ~/.config/alm/serve.`
 type serveOpts struct {
 	target, port, name, proxy, envFile, subdir, ref string
 	ask, fg, open, dup, install, noInstall, sandbox bool
-	force, purge, all, follow, asJSON               bool
+	force                                           bool
 	wait                                            int
 	env, custom, rest                               []string
 }
 
-func say(s string) { fmt.Fprintln(os.Stderr, s) }
+func say(s string) {
+	if !sayNothing {
+		fmt.Fprintln(os.Stderr, s)
+	}
+}
+
+// serveSubs are the subcommands of alm serve that manage servers, and the
+// options each takes besides the common ones.
+var serveSubs = map[string]string{
+	"stop":    "-a,--all",
+	"restart": "-a,--all -w,--wait=",
+	"logs":    logOpts,
+	"open":    "",
+	"url":     "",
+	"cd":      "",
+	"update":  "-b,--branch,--tag,--commit,--ref= --release? --mr,--pr= --force --no-install -w,--wait=",
+	"rm":      "--purge",
+	"prune":   "",
+}
 
 func cmdServe(args []string) error {
 	migrateServeAlias()
@@ -101,40 +119,79 @@ func cmdServe(args []string) error {
 	if len(args) > 0 {
 		sub = args[0]
 	}
+	sub = verb(sub, "ls", "stop", "restart", "logs", "update", "rm")
 	switch sub {
 	case "-h", "--help", "help":
 		fmt.Println(serveUsage)
 		return nil
-	case "ls", "list", "ps", "status":
-		o, err := parseServeOpts(args[1:])
-		if err != nil {
-			return err
-		}
-		return serveList(o.asJSON)
-	case "stop":
-		return serveStopCmd(args[1:])
-	case "restart":
-		return serveRestartCmd(args[1:])
-	case "logs", "log":
-		return serveLogsCmd(args[1:])
-	case "open":
-		return serveOpenCmd(args[1:], false)
-	case "url":
-		return serveOpenCmd(args[1:], true)
-	case "cd", "path", "dir":
-		return serveCdCmd(args[1:])
-	case "pull", "update":
-		return servePullCmd(args[1:])
-	case "rm", "forget", "remove":
-		return serveRmCmd(args[1:])
-	case "prune":
-		return servePrune()
+	case "ls", "status":
+		return serveList(args[1:])
 	case "detect":
 		return serveDetectCmd(args[1:])
 	case "dev", "start", "build", "preview", "static", "run", "docker", "compose":
 		return serveStart(sub, args[1:])
+	case "path", "dir":
+		sub = "cd"
 	}
-	return serveStart("", args)
+	spec, ok := serveSubs[sub]
+	if !ok {
+		return serveStart("", args)
+	}
+	if wantsHelp(args[1:], false) {
+		fmt.Println(serveUsage)
+		return nil
+	}
+	p, err := parseArgs("serve", commonOpts+spec, args[1:], false)
+	if err != nil {
+		return err
+	}
+	return quietly(p.has("quiet"), func() error { return serveManage(sub, p) })
+}
+
+func serveManage(sub string, p *parsedArgs) error {
+	wait := 60
+	if p.has("wait") {
+		var err error
+		if wait, err = strconv.Atoi(p.get("wait")); err != nil {
+			return errors.New("--wait takes seconds")
+		}
+	}
+	switch sub {
+	case "stop":
+		return serveStopCmd(p)
+	case "restart":
+		return serveRestartCmd(p, wait)
+	case "rm":
+		return serveRmCmd(p)
+	case "prune":
+		if len(p.pos) > 0 {
+			return errors.New("prune takes no names; to forget one server: alm serve rm " + p.pos[0])
+		}
+		return servePrune()
+	}
+	s, err := oneServe(strings.Join(p.pos, " "))
+	if err != nil {
+		return err
+	}
+	switch sub {
+	case "logs":
+		return serveLogsCmd(s, p)
+	case "open":
+		if !groupAlive(s.pid()) {
+			return fmt.Errorf("%s is not running (alm serve restart %s)", s.Name, s.Name)
+		}
+		return openURL(serveURL(s))
+	case "url":
+		fmt.Println(serveURL(s))
+		return nil
+	case "cd":
+		if f := os.Getenv("ALM_CD_FILE"); f != "" {
+			return os.WriteFile(f, []byte(s.Dir), 0o600)
+		}
+		fmt.Println(s.Dir)
+		return nil
+	}
+	return servePullCmd(s, p, wait)
 }
 
 func parseServeOpts(args []string) (*serveOpts, error) {
@@ -213,14 +270,8 @@ func parseServeOpts(args []string) (*serveOpts, error) {
 			o.sandbox = true
 		case "--force":
 			o.force = true
-		case "--purge":
-			o.purge = true
-		case "-a", "--all":
-			o.all = true
-		case "-f", "--follow":
-			o.follow = true
-		case "--json":
-			o.asJSON = true
+		case "-q", "--quiet":
+			sayNothing = true
 		case "--":
 			o.custom = append(o.custom, args[i+1:]...)
 			i = len(args)
@@ -1124,52 +1175,83 @@ func stopInst(s *serveInst, quiet bool) {
 	}
 }
 
-func serveStopCmd(args []string) error {
-	o, err := parseServeOpts(args)
-	if err != nil {
-		return err
-	}
-	if o.all {
+// pickServes finds the servers a command is about: the named ones, with
+// --all every running one, else the ones started from here. missing names
+// the ones it couldn't find.
+func pickServes(p *parsedArgs) (found []*serveInst, missing error) {
+	if p.has("all") {
+		if len(p.pos) > 0 {
+			return nil, errors.New("name servers or use --all, not both at once")
+		}
 		for _, s := range serveAll() {
 			if groupAlive(s.pid()) {
-				stopInst(s, false)
+				found = append(found, s)
 			}
 		}
-		return nil
+		return found, nil
 	}
-	want := ""
-	if len(o.rest) > 0 {
-		want = o.rest[0]
+	wants := p.pos
+	if len(wants) == 0 {
+		wants = []string{""}
+	} else if len(wants) > 1 { // "my app", as Siri says it
+		if whole, err := resolveServe(strings.Join(wants, " ")); err == nil {
+			wants = whole
+		}
 	}
-	found, err := resolveServe(want)
-	if err != nil {
-		return err
+	var errs []string
+	for _, w := range wants {
+		names, err := resolveServe(w)
+		if err != nil {
+			errs = append(errs, err.Error())
+		}
+		for _, n := range names {
+			if s, err := loadInst(n); err == nil && !slices.ContainsFunc(found, func(f *serveInst) bool { return f.Name == n }) {
+				found = append(found, s)
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return found, errors.New(strings.Join(errs, "\n"))
 	}
 	if len(found) == 0 {
-		return errors.New("no server started from here; name one, or --all (see: alm serve ls)")
+		return nil, errors.New("no server started from here; name one, or --all (see: alm serve ls)")
 	}
-	for _, n := range found {
-		s, err := loadInst(n)
-		if err != nil {
-			continue
-		}
-		if want != "" || groupAlive(s.pid()) {
+	return found, nil
+}
+
+func serveStopCmd(p *parsedArgs) error {
+	found, err := pickServes(p)
+	for _, s := range found {
+		if len(p.pos) > 0 || groupAlive(s.pid()) {
 			stopInst(s, false)
 		}
 	}
-	return nil
+	return err
 }
 
-func serveRestartCmd(args []string) error {
-	o, err := parseServeOpts(args)
-	if err != nil {
-		return err
+func serveRestartCmd(p *parsedArgs, wait int) error {
+	found, err := pickServes(p)
+	if len(p.pos) == 0 && len(found) > 1 { // from here: the running ones
+		running := slices.DeleteFunc(slices.Clone(found), func(s *serveInst) bool { return !groupAlive(s.pid()) })
+		if len(running) == 0 {
+			var names []string
+			for _, s := range found {
+				names = append(names, s.Name)
+			}
+			return fmt.Errorf("several servers started from here, all stopped: %s", strings.Join(names, " "))
+		}
+		found = running
 	}
-	s, err := oneServe(strings.Join(o.rest, " "))
-	if err != nil {
-		return err
+	errs := []error{err}
+	for _, s := range found {
+		if err := restartInst(s, "", wait); err != nil {
+			if len(found) > 1 {
+				err = fmt.Errorf("%s: %w", s.Name, err)
+			}
+			errs = append(errs, err)
+		}
 	}
-	return restartInst(s, "", o.wait)
+	return errors.Join(errs...)
 }
 
 func restartInst(s *serveInst, install string, wait int) error {
@@ -1200,12 +1282,8 @@ func restartInst(s *serveInst, install string, wait int) error {
 	return nil
 }
 
-func serveLogsCmd(args []string) error {
-	o, err := parseServeOpts(args)
-	if err != nil {
-		return err
-	}
-	s, err := oneServe(strings.Join(o.rest, " "))
+func serveLogsCmd(s *serveInst, p *parsedArgs) error {
+	n, err := p.tail()
 	if err != nil {
 		return err
 	}
@@ -1213,66 +1291,24 @@ func serveLogsCmd(args []string) error {
 	if !isFile(log) {
 		return fmt.Errorf("no log for %s yet", s.Name)
 	}
-	if o.follow {
-		c := exec.Command("tail", "-n", "50", "-f", log)
+	if p.has("follow") {
+		c := exec.Command("tail", "-n", strconv.Itoa(n), "-f", log)
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		return c.Run()
 	}
-	fmt.Println(logTail(s.Name, 100))
+	fmt.Println(logTail(s.Name, n))
 	return nil
 }
 
-func serveOpenCmd(args []string, print bool) error {
-	o, err := parseServeOpts(args)
-	if err != nil {
-		return err
-	}
-	s, err := oneServe(strings.Join(o.rest, " "))
-	if err != nil {
-		return err
-	}
-	if print {
-		fmt.Println(serveURL(s))
-		return nil
-	}
-	if !groupAlive(s.pid()) {
-		return fmt.Errorf("%s is not running (alm serve restart %s)", s.Name, s.Name)
-	}
-	return openURL(serveURL(s))
-}
-
-func serveCdCmd(args []string) error {
-	o, err := parseServeOpts(args)
-	if err != nil {
-		return err
-	}
-	s, err := oneServe(strings.Join(o.rest, " "))
-	if err != nil {
-		return err
-	}
-	if f := os.Getenv("ALM_CD_FILE"); f != "" {
-		return os.WriteFile(f, []byte(s.Dir), 0o600)
-	}
-	fmt.Println(s.Dir)
-	return nil
-}
-
-func serveRmCmd(args []string) error {
-	o, err := parseServeOpts(args)
-	if err != nil {
-		return err
-	}
-	if len(o.rest) == 0 {
+func serveRmCmd(p *parsedArgs) error {
+	if len(p.pos) == 0 {
 		return errors.New("usage: alm serve rm NAME… [--purge]")
 	}
-	for _, a := range o.rest {
-		s, err := oneServe(a)
-		if err != nil {
-			return err
-		}
-		forgetInst(s, o.purge)
+	found, err := pickServes(p)
+	for _, s := range found {
+		forgetInst(s, p.has("purge"))
 	}
-	return nil
+	return err
 }
 
 func forgetInst(s *serveInst, purge bool) {
@@ -1327,14 +1363,16 @@ func servePrune() error {
 	return nil
 }
 
-func servePullCmd(args []string) error {
-	o, err := parseServeOpts(args)
-	if err != nil {
-		return err
+func servePullCmd(s *serveInst, p *parsedArgs, wait int) error {
+	ref := p.get("ref")
+	if p.has("release") {
+		ref = "release:latest"
+		if v := p.get("release"); v != "true" {
+			ref = "release:" + v
+		}
 	}
-	s, err := oneServe(strings.Join(o.rest, " "))
-	if err != nil {
-		return err
+	if n := p.get("pr"); n != "" {
+		ref = "pr:" + strings.TrimPrefix(n, "#")
 	}
 	if !s.isRepo() {
 		return fmt.Errorf("%s runs a folder, not a repo; pull it yourself", s.Name)
@@ -1345,8 +1383,8 @@ func servePullCmd(args []string) error {
 	}
 	spec.Subdir = s.Subdir
 	switch {
-	case o.ref != "":
-		spec.Ref = o.ref
+	case ref != "":
+		spec.Ref = ref
 	case s.RefKind == "tag" || s.RefKind == "commit" || (s.RefKind == "release" && s.Ref != "release:latest"):
 		say(fmt.Sprintf("%s is pinned to %s %s; nothing to pull (switch with --ref, --branch, --tag or --release)", s.Name, s.RefKind, s.Ref))
 		return nil
@@ -1361,20 +1399,20 @@ func servePullCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	if res.Commit == s.Commit && o.ref == "" {
+	if res.Commit == s.Commit && ref == "" {
 		say(fmt.Sprintf("%s is up to date (%s %s)", s.Name, res.Label, dim(short(res.Commit))))
 		return nil
 	}
-	if err := moveCheckout(s.Checkout, res.Commit, o.force); err != nil {
+	if err := moveCheckout(s.Checkout, res.Commit, p.has("force")); err != nil {
 		return err
 	}
 	say(fmt.Sprintf("%s: %s → %s  %s", bold(s.Name), dim(short(s.Commit)), short(res.Commit), dim(res.Label)))
 	s.Commit, s.RefKind = res.Commit, res.Kind
-	if o.ref != "" {
+	if ref != "" {
 		s.Ref = res.Ref
 	}
 	// In a sandbox, restartInst installs inside the container when needed.
-	if in, watch := installCmd(s.Dir, detectCtx{}); in != "" && !o.noInstall && s.Sandbox != "1" {
+	if in, watch := installCmd(s.Dir, detectCtx{}); in != "" && !p.has("no-install") && s.Sandbox != "1" {
 		if h := installHash(s.Dir, watch); h != s.Installed {
 			{
 				say(dim("packages changed; installing: " + in))
@@ -1391,26 +1429,66 @@ func servePullCmd(args []string) error {
 	}
 	s.save()
 	if groupAlive(s.pid()) {
-		return restartInst(s, "", o.wait)
+		return restartInst(s, "", wait)
 	}
 	return nil
 }
 
+var detectList = &listSpec{
+	cmd: "serve detect", active: "what each mode would run", off: "missing a tool",
+	cols: []listCol{
+		{name: "Name", head: "MODE"},
+		{name: "Command", head: "COMMAND"},
+		{name: "About", head: "ABOUT"},
+		{name: "Needs", head: "NEEDS", drop: true},
+	},
+	keys: map[string]string{"mode": "name"},
+}
+
 func serveDetectCmd(args []string) error {
-	o, err := parseServeOpts(args)
+	if wantsHelp(args, false) {
+		fmt.Println(serveUsage)
+		return nil
+	}
+	o, err := parseArgs("serve detect", listOptions+"--sandbox", args, false)
 	if err != nil {
 		return err
 	}
 	d := "."
-	if len(o.rest) > 0 {
-		d = o.rest[0]
+	if len(o.pos) > 1 {
+		return fmt.Errorf("detect looks at one folder (got %q too)", o.pos[1])
+	} else if len(o.pos) == 1 {
+		d = o.pos[0]
 	}
 	if st, err := os.Stat(d); err != nil || !st.IsDir() {
 		return fmt.Errorf("no such folder: %s", d)
 	}
 	d, _ = filepath.Abs(d)
 	d, _ = filepath.EvalSymlinks(d)
-	ctx := detectCtx{sandbox: o.sandbox}
+	ctx := detectCtx{sandbox: o.has("sandbox")}
+	delete(o.opts, "sandbox")
+	if len(o.opts) > 0 { // any option of ls: as a list
+		lo, err := detectList.read(o)
+		if err != nil {
+			return err
+		}
+		type row struct {
+			Mode    string `json:"mode"`
+			Command string `json:"command"`
+			About   string `json:"about"`
+			Needs   string `json:"needs,omitempty"` // a tool that isn't installed
+		}
+		var items []listItem
+		for _, op := range serveOptions(d, ctx) {
+			needs := ""
+			if !ctx.sandbox {
+				needs, _ = missingRuntime(op.Cmd)
+			}
+			items = append(items, listItem{active: needs == "", json: row{op.Mode, op.Cmd, op.What, needs},
+				vals: map[string]string{"Name": op.Mode, "Command": op.Cmd, "About": op.What, "Needs": needs}})
+		}
+		return runList(detectList, lo, items)
+	}
 	fmt.Fprintf(os.Stderr, "%s can run:\n", tildePath(d))
 	for _, op := range serveOptions(d, ctx) {
 		note := ""
@@ -1441,8 +1519,31 @@ type serveRow struct {
 	Command string `json:"command"`
 }
 
-func serveList(asJSON bool) error {
-	var rows []serveRow
+var serverList = &listSpec{
+	cmd: "serve ls", active: "the running servers", off: "stopped",
+	empty: "no servers yet. Start one with: alm serve [dev|start|build|static] [DIR|REPO]",
+	cols: []listCol{
+		{name: "Name", head: "NAME"},
+		{name: "URL", head: "URL"},
+		{name: "Status", head: "STATUS", values: []string{"running", "starting", "stopped"}},
+		{name: "Uptime", head: "UPTIME"},
+		{name: "Mode", head: "MODE"},
+		{name: "Port", head: "PORT", show: colLong},
+		{name: "Ref", head: "REF", show: colLong},
+		{name: "Commit", head: "COMMIT", show: colLong},
+		{name: "Started", head: "STARTED", show: colLong},
+		{name: "Source", head: "SOURCE", max: 40, left: true, dim: true},
+		{name: "Command", head: "COMMAND", max: 50, dim: true},
+		{name: "Dir", head: "DIR", show: colHidden},
+	},
+}
+
+func serveList(args []string) error {
+	o, err := serverList.parse(args)
+	if o == nil {
+		return err
+	}
+	var items []listItem
 	for _, s := range serveAll() {
 		r := serveRow{Name: s.Name, Mode: s.Mode, Source: s.where(), Dir: s.Dir, Command: s.Cmd, Ref: s.Ref, Commit: short(s.Commit), Uptime: "-"}
 		if groupAlive(s.pid()) {
@@ -1459,36 +1560,15 @@ func serveList(asJSON bool) error {
 			r.URL = orDash(s.Proxy)
 		}
 		r.Port = s.port()
-		rows = append(rows, r)
-	}
-	if asJSON {
-		if rows == nil {
-			rows = []serveRow{}
+		var started time.Time
+		if t, err := strconv.ParseInt(s.Started, 10, 64); err == nil {
+			started = time.Unix(t, 0)
 		}
-		b, _ := json.MarshalIndent(rows, "", "  ")
-		fmt.Println(string(b))
-		return nil
+		items = append(items, listItem{active: r.Status != "stopped", when: started, json: r, times: map[string]time.Time{"Started": started},
+			vals: map[string]string{"Name": r.Name, "URL": r.URL, "Status": r.Status, "Uptime": r.Uptime, "Mode": r.Mode, "Port": strconv.Itoa(r.Port),
+				"Ref": r.Ref, "Commit": r.Commit, "Source": r.Source, "Command": r.Command, "Dir": r.Dir}})
 	}
-	if len(rows) == 0 {
-		say("no servers yet. Start one with: alm serve [dev|start|build|static] [DIR|REPO]")
-		return nil
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, bold("NAME")+"\t"+bold("URL")+"\t"+bold("STATUS")+"\t"+bold("UPTIME")+"\t"+bold("MODE")+"\t"+bold("SOURCE")+"\t"+bold("COMMAND"))
-	for _, r := range rows {
-		src, cmd := truncateLeft(r.Source, 40), truncate(r.Command, 50)
-		switch r.Status {
-		case "stopped":
-			fmt.Fprintln(w, strings.Join([]string{dim(r.Name), dim(r.URL), dim(r.Status), dim("-"), dim(r.Mode), dim(src), dim(cmd)}, "\t"))
-		default:
-			st := green(r.Status)
-			if r.Status != "running" {
-				st = yellow(r.Status)
-			}
-			fmt.Fprintln(w, strings.Join([]string{cyan(r.Name), r.URL, st, r.Uptime, r.Mode, dim(src), dim(cmd)}, "\t"))
-		}
-	}
-	return w.Flush()
+	return runList(serverList, o, items)
 }
 
 // ------------------------------------------------------------- completion --
@@ -1496,7 +1576,11 @@ func serveList(asJSON bool) error {
 func completeServe(prev []string, emit func(name, desc string)) {
 	sub := ""
 	if len(prev) > 0 {
-		sub = prev[0]
+		sub = verb(prev[0], "ls", "logs", "rm", "update")
+	}
+	if sub == "ls" || sub == "status" {
+		serverList.complete(emit)
+		return
 	}
 	names := func() {
 		for _, s := range serveAll() {
@@ -1504,7 +1588,7 @@ func completeServe(prev []string, emit func(name, desc string)) {
 		}
 	}
 	switch sub {
-	case "stop", "restart", "logs", "log", "open", "url", "cd", "path", "pull", "update", "rm", "forget":
+	case "stop", "restart", "logs", "open", "url", "cd", "path", "update", "rm":
 		names()
 		return
 	case "":

@@ -408,7 +408,28 @@ func TestServeFolderAndProxyLink(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "by site") {
 		t.Errorf("want 'in use (by site)', got %v", err)
 	}
-	if err := cmdServe([]string{"rm", "site"}); err != nil {
+	// Several at once, by name; one that isn't there doesn't stop the rest.
+	if err := cmdServe([]string{"run", d, "--dup", "-n", "two", "--", "python3", "-m", "http.server", "$PORT", "--bind", "127.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	running := func() string {
+		return strings.Join(strings.Fields(stdout(t, func() error { return cmdServe([]string{"ls", "-q"}) })), " ")
+	}
+	if got := running(); got != "site two" {
+		t.Errorf("running: %q", got)
+	}
+	if err := cmdServe([]string{"restart", "-q", "site", "two"}); err != nil || running() != "site two" {
+		t.Errorf("restart of two: %v, running %q", err, running())
+	}
+	if err := cmdServe([]string{"stop", "nope", "two"}); err == nil || !strings.Contains(err.Error(), "nope") || running() != "site" {
+		t.Errorf("stop of two: %v, running %q", err, running())
+	}
+	if out := stdout(t, func() error {
+		return cmdServe([]string{"ls", "-f", "status=stopped", "--format", "{{.Name}} {{.Status}}"})
+	}); out != "two stopped\n" {
+		t.Errorf("stopped ones: %q", out)
+	}
+	if err := cmdServe([]string{"rm", "site", "two"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := proxyLookup("site", "serve"); err == nil {

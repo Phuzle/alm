@@ -219,7 +219,43 @@ func proxySetup(quiet bool) error {
 	return nil
 }
 
-func proxyStatus() error {
+var proxyStatusFields = &listSpec{cmd: "proxy status", cols: []listCol{
+	{name: "Running", head: "RUNNING"}, {name: "Version", head: "VERSION"}, {name: "Certificate", head: "CERTIFICATE"},
+	{name: "Links", head: "LINKS"}, {name: "Log", head: "LOG"},
+}}
+
+func proxyStatus(p *parsedArgs) error {
+	if p.has("json") || p.has("format") {
+		d, _ := proxyDir()
+		certFile, _, _ := caPaths()
+		st, err := loadProxyState()
+		if err != nil {
+			return err
+		}
+		var s struct {
+			Running     bool   `json:"running"`
+			Version     string `json:"version,omitempty"`
+			Certificate bool   `json:"certificate"` // trusted
+			Links       int    `json:"links"`
+			Log         string `json:"log"`
+		}
+		s.Running, s.Links, s.Log = proxyServing(), len(st.Routes), filepath.Join(d, "proxy.log")
+		if s.Running {
+			s.Version = runningProxy().Version
+		}
+		_, err = os.Stat(certFile)
+		s.Certificate = err == nil && caTrusted(certFile)
+		it := listItem{vals: map[string]string{"Running": strconv.FormatBool(s.Running), "Version": s.Version,
+			"Certificate": strconv.FormatBool(s.Certificate), "Links": strconv.Itoa(s.Links), "Log": s.Log}}
+		switch p.get("format") {
+		case "":
+			return printJSON(s)
+		case "table":
+			proxyStatusFields.printTable([]listItem{it}, &listOpts{})
+			return nil
+		}
+		return proxyStatusFields.printFormat([]listItem{it}, &listOpts{format: p.get("format")})
+	}
 	d, _ := proxyDir()
 	certFile, _, _ := caPaths()
 	yes := func(b bool) string {
@@ -264,12 +300,12 @@ func proxyStatus() error {
 	return nil
 }
 
-func proxyLogs(follow bool) error {
+func proxyLogs(lines int, follow bool) error {
 	d, err := proxyDir()
 	if err != nil {
 		return err
 	}
-	args := []string{"-n", "50"}
+	args := []string{"-n", strconv.Itoa(lines)}
 	if follow {
 		args = append(args, "-f")
 	}

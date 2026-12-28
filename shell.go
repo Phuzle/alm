@@ -221,14 +221,14 @@ _alm() {
     (@ls@)
       _arguments -s \
         '(-a --all -d --disabled)'{-a,--all}'[show all aliases, including disabled]' \
-        '(-a --all -d --disabled)'{-d,--disabled}'[show only disabled aliases]' \
+        '(-a --all -d --disabled --inactive)'{-d,--disabled,--inactive}'[show only disabled aliases]' \
         '(-f --filter)'{-f,--filter}'[filter: name=, type=, status=, command=, note=]:filter:(name= type=alias type=script type=linked status=enabled status=disabled command= note=)' \
         '--format[format output: table, json or a Go template]:format:(table json)' \
         '--no-trunc[do not truncate long commands and notes]' \
-        '-l[long format: status and last change]' \
-        '-t[sort by last change, newest first]' \
-        '-r[reverse the order]' \
-        '-h[human-readable times (3d ago)]' \
+        '(-l --long)'{-l,--long}'[long format: status and last change]' \
+        '(-t --time)'{-t,--time}'[sort by last change, newest first]' \
+        '(-r --reverse)'{-r,--reverse}'[reverse the order]' \
+        '(-h --human)'{-h,--human}'[human-readable times (3d ago)]' \
         '-1[names only, one per line]' \
         '(-q --quiet --names)'{-q,--quiet,--names}'[print names only]' \
         '--json[print JSON]' ;;
@@ -277,11 +277,11 @@ _alm() {
       _describe -t aliases 'alias' items ;;
     (@serve@)
       items=(${(f)"$(command alm __complete serve zsh ${words[3]} 2>/dev/null)"})
-      (( CURRENT == 2 || CURRENT == 3 )) && _describe -t serve 'serve' items
+      _describe -t serve 'serve' items
       _files -/ ;;
     (@proxy@)
       items=(${(f)"$(command alm __complete proxy zsh ${words[3]} 2>/dev/null)"})
-      (( CURRENT == 2 || CURRENT == 3 )) && _describe -t proxy 'proxy' items ;;
+      _describe -t proxy 'proxy' items ;;
     (@show@|@rename@|@shortcuts@)
       if (( CURRENT == 2 )); then
         items=(${(f)"$(command alm __complete all zsh 2>/dev/null)"})
@@ -294,8 +294,7 @@ _alm() {
     (@install@)
       _arguments \
         '--all[every example for this OS]' \
-        '(-l --list)'{-l,--list}'[list the examples]' \
-        '--json[list as JSON]' \
+        '1:list the examples:(ls)' \
         '--as[save one example under another name]:name' \
         '--no-setup[save only; skip the setup step]' \
         '(-f --force)'{-f,--force}'[reinstall, replace or ignore the OS check]' \
@@ -389,7 +388,7 @@ _alm_complete() {
     words="$(command alm __complete commands 2>/dev/null)"
   else
     case "$sub" in
-      @ls@) words="-a --all -d --disabled -l -t -r -h -1 -f --filter --format --no-trunc -q --quiet --names --json" ;;
+      @ls@) words="-a --all -d --disabled --inactive -l --long -t --time -r --reverse -h --human -1 -f --filter --format --no-trunc -q --quiet --names --json" ;;
       @set@)
         if [ "$COMP_CWORD" -eq 2 ]; then
           words="$(command alm __complete all 2>/dev/null)"
@@ -409,14 +408,14 @@ _alm_complete() {
       @disable@) words="$(command alm __complete active 2>/dev/null)" ;;
       @enable@) words="$(command alm __complete disabled 2>/dev/null)" ;;
       @rm@) words="$(command alm __complete all 2>/dev/null)" ;;
-      @serve@) [ "$COMP_CWORD" -le 3 ] && words="$(command alm __complete serve plain "${COMP_WORDS[2]}" 2>/dev/null)"
+      @serve@) words="$(command alm __complete serve plain "${COMP_WORDS[2]}" 2>/dev/null)"
         COMPREPLY=( $(compgen -d -W "$words" -- "$cur") ); return ;;
-      @proxy@) [ "$COMP_CWORD" -le 3 ] && words="$(command alm __complete proxy plain "${COMP_WORDS[2]}" 2>/dev/null)" ;;
+      @proxy@) words="$(command alm __complete proxy plain "${COMP_WORDS[2]}" 2>/dev/null)" ;;
       @show@|@rename@|@shortcuts@) [ "$COMP_CWORD" -eq 2 ] && words="$(command alm __complete all 2>/dev/null)" ;;
       init|completion) [ "$COMP_CWORD" -eq 2 ] && words="zsh bash fish" ;;
       export) [ "$COMP_CWORD" -eq 2 ] && words="zsh bash fish json" ;;
       import) COMPREPLY=( $(compgen -f -W "--disabled --force" -- "$cur") ); return ;;
-      @install@) words="--all --list --json --as --no-setup --force --ref --from" ;;
+      @install@) words="ls --all --as --no-setup --force --ref --from" ;;
       @core@) ;;
       *) # alm plugins, and the commands plugins bring
         _alm_kind=plugin _alm_script_words "$sub" "$cur" "${COMP_WORDS[@]:2:COMP_CWORD-2}"; return ;;
@@ -514,16 +513,16 @@ complete -c alm -n '__fish_seen_subcommand_from @script@' -s e -l edit -d 'write
 complete -c alm -n '__fish_seen_subcommand_from @script@' -l shell -x -a 'bash sh zsh dash fish' -d 'interpreter without #!'
 complete -c alm -n __fish_use_subcommand -a '(command alm __complete commands fish)'
 complete -c alm -n '__fish_seen_subcommand_from @ls@' -s a -l all -d 'show all aliases'
-complete -c alm -n '__fish_seen_subcommand_from @ls@' -s d -l disabled -d 'show only disabled aliases'
+complete -c alm -n '__fish_seen_subcommand_from @ls@' -s d -l disabled -l inactive -d 'show only disabled aliases'
 complete -c alm -n '__fish_seen_subcommand_from @ls@' -l names -d 'print names only'
 complete -c alm -n '__fish_seen_subcommand_from @ls@' -s q -l quiet -d 'print names only'
 complete -c alm -n '__fish_seen_subcommand_from @ls@' -s f -l filter -x -a 'name= type=alias type=script type=linked status=enabled status=disabled command= note=' -d 'filter aliases'
 complete -c alm -n '__fish_seen_subcommand_from @ls@' -l format -x -a 'table json' -d 'table, json or a Go template'
 complete -c alm -n '__fish_seen_subcommand_from @ls@' -l no-trunc -d 'do not truncate'
-complete -c alm -n '__fish_seen_subcommand_from @ls@' -s l -d 'long format'
-complete -c alm -n '__fish_seen_subcommand_from @ls@' -s t -d 'sort by last change'
-complete -c alm -n '__fish_seen_subcommand_from @ls@' -s r -d 'reverse the order'
-complete -c alm -n '__fish_seen_subcommand_from @ls@' -s h -d 'human-readable times'
+complete -c alm -n '__fish_seen_subcommand_from @ls@' -s l -l long -d 'long format'
+complete -c alm -n '__fish_seen_subcommand_from @ls@' -s t -l time -d 'sort by last change'
+complete -c alm -n '__fish_seen_subcommand_from @ls@' -s r -l reverse -d 'reverse the order'
+complete -c alm -n '__fish_seen_subcommand_from @ls@' -s h -l human -d 'human-readable times'
 complete -c alm -n '__fish_seen_subcommand_from @ls@' -s 1 -d 'names only'
 complete -c alm -n '__fish_seen_subcommand_from @ls@' -l json -d 'print JSON'
 complete -c alm -n '__fish_seen_subcommand_from @disable@' -a '(command alm __complete active fish)'
@@ -536,8 +535,7 @@ complete -c alm -n '__fish_seen_subcommand_from init completion' -a 'zsh bash fi
 complete -c alm -n '__fish_seen_subcommand_from export' -a 'zsh bash fish json'
 complete -c alm -n '__fish_seen_subcommand_from import' -F
 complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l all -d 'every example for this OS'
-complete -c alm -n '__fish_seen_subcommand_from @install@' -f -s l -l list -d 'list the examples'
-complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l json -d 'list as JSON'
+complete -c alm -n '__fish_seen_subcommand_from @install@' -f -a ls -d 'list the examples'
 complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l as -r -d 'save under another name'
 complete -c alm -n '__fish_seen_subcommand_from @install@' -f -l no-setup -d 'skip the setup step'
 complete -c alm -n '__fish_seen_subcommand_from @install@' -f -s f -l force -d 'reinstall or replace'
@@ -654,7 +652,7 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName 'alm', 'al
   if ($idx -le 1) { $kind = 'commands' }
   else {
     switch -Regex ($sub) {
-      '^(@ls@)$' { $static = '-a', '--all', '-d', '--disabled', '-l', '-t', '-r', '-h', '-1', '-f', '--filter', '--format', '--no-trunc', '-q', '--quiet', '--names', '--json' }
+      '^(@ls@)$' { $static = '-a', '--all', '-d', '--disabled', '--inactive', '-l', '--long', '-t', '--time', '-r', '--reverse', '-h', '--human', '-1', '-f', '--filter', '--format', '--no-trunc', '-q', '--quiet', '--names', '--json' }
       '^(@set@)$' { if ($idx -eq 2) { $kind = 'all' } }
       '^(@run@)$' { if ($idx -eq 2) { $kind = 'active' } else { $runArgs = $true } }
       '^(@edit@)$' { if ($idx -eq 2) { $kind = 'all' } }
@@ -662,12 +660,12 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName 'alm', 'al
       '^(@enable@)$' { $kind = 'disabled' }
       '^(@rm@)$' { $kind = 'all' }
       '^(@show@|@rename@|@shortcuts@)$' { if ($idx -eq 2) { $kind = 'all' } }
-      '^(@serve@)$' { if ($idx -le 3) { $kind = 'serve' } }
-      '^(@proxy@)$' { if ($idx -le 3) { $kind = 'proxy' } }
+      '^(@serve@)$' { $kind = 'serve' }
+      '^(@proxy@)$' { $kind = 'proxy' }
       '^(init|completion)$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell' } }
       '^export$' { if ($idx -eq 2) { $static = 'zsh', 'bash', 'fish', 'powershell', 'json' } }
       '^import$' { $static = '--disabled', '--force' }
-      '^(@install@)$' { $static = '--all', '--list', '--json', '--as', '--no-setup', '--force', '--ref', '--from' }
+      '^(@install@)$' { $static = 'ls', '--all', '--as', '--no-setup', '--force', '--ref', '--from' }
       '^(@core@)$' { }
       default { $runArgs = $true; $first = 2 } # alm plugins, and the commands plugins bring
     }
@@ -682,7 +680,9 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName 'alm', 'al
       , @($p[0], $(if ($p.Count -gt 1 -and $p[1]) { $p[1] } else { $p[0] }))
     })
   } elseif ($kind -and $exe) {
-    $items = @(& $exe __complete $kind fish 2>$null | ForEach-Object {
+    $second = @()
+    if ($idx -gt 2 -and ($kind -eq 'serve' -or $kind -eq 'proxy')) { $second = @($els[2]) }
+    $items = @(& $exe __complete $kind fish @second 2>$null | ForEach-Object {
       $p = $_ -split [char]9, 2
       , @($p[0], $(if ($p.Count -gt 1 -and $p[1]) { $p[1] } else { $p[0] }))
     })

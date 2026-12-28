@@ -278,7 +278,7 @@ func mcpTools(o mcpOptions) []*mcpTool {
 			Name: "alm_serve_list", Title: "List servers",
 			Description: "List the servers `alm serve` runs in the background: name, URL, status, mode, port, and where each comes from (a folder, or a git repo and ref).",
 			InputSchema: schema(nil, map[string]any{}),
-			Annotations: ro, run: func(map[string]any) (string, error) { return almChange("serve", "ls", "--json") },
+			Annotations: ro, run: func(map[string]any) (string, error) { return almChange("serve", "ls", "-a", "--json") },
 		},
 		{
 			Name: "alm_serve_start", Title: "Start a server",
@@ -345,7 +345,7 @@ func mcpTools(o mcpOptions) []*mcpTool {
 			Description: "List the hostnames `alm proxy` serves (like https://pr.git), what each points at (a serve instance, a Docker container or a port), where that is now, and whether it answers. rules are requests of a link that go to another target. lastRequest is when it was last used (unknown if trackedSince is missing too).",
 			InputSchema: schema(nil, map[string]any{"group": str("Only this group's links and rules (faster)")}),
 			Annotations: ro, run: func(a map[string]any) (string, error) {
-				args := []string{"proxy", "ls", "--json"}
+				args := []string{"proxy", "ls", "-a", "--json"}
 				if g := argString(a, "group"); g != "" {
 					args = append(args, "--group="+g)
 				}
@@ -442,7 +442,7 @@ func mcpList(a map[string]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	f, err := parseListFilter(terms)
+	f, err := aliasList.parseFilter(terms)
 	if err != nil {
 		return "", err
 	}
@@ -451,9 +451,7 @@ func mcpList(a map[string]any) (string, error) {
 		return "", err
 	}
 	all, _ := a["all"].(bool)
-	if _, ok := f["status"]; ok {
-		all = true
-	}
+	all = all || len(f["Status"]) > 0
 	type item struct {
 		Name    string `json:"name"`
 		Type    string `json:"type"`
@@ -463,11 +461,12 @@ func mcpList(a map[string]any) (string, error) {
 	}
 	items := []item{}
 	for _, x := range s.Filter(nil) {
-		if (!all && !x.Enabled) || !f.match(x) {
+		it := aliasItem(x)
+		if (!all && !x.Enabled) || !aliasList.matches(it, f, nil) {
 			continue
 		}
-		r := toRow(x)
-		items = append(items, item{r.Name, r.Type, r.Status, r.Command, r.Note})
+		r := it.vals
+		items = append(items, item{r["Name"], r["Type"], r["Status"], r["Command"], r["Note"]})
 	}
 	b, err := json.MarshalIndent(items, "", "  ")
 	return string(b), err
@@ -483,11 +482,11 @@ func mcpShow(a map[string]any) (string, error) {
 	if x == nil {
 		return "", fmt.Errorf("no alias named %q (see alm_list)", name)
 	}
-	r := toRow(*x)
+	r := aliasItem(*x).vals
 	var b strings.Builder
-	fmt.Fprintf(&b, "name: %s\ntype: %s\nstatus: %s\n", r.Name, r.Type, r.Status)
-	if r.Note != "" {
-		fmt.Fprintf(&b, "note: %s\n", r.Note)
+	fmt.Fprintf(&b, "name: %s\ntype: %s\nstatus: %s\n", r["Name"], r["Type"], r["Status"])
+	if r["Note"] != "" {
+		fmt.Fprintf(&b, "note: %s\n", r["Note"])
 	}
 	if x.Script == nil {
 		fmt.Fprintf(&b, "command: %s\n", x.Command)
