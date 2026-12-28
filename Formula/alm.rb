@@ -5,28 +5,28 @@
 class Alm < Formula
   desc "Permanent shell aliases you can list, disable and re-enable, with completions"
   homepage "https://github.com/phuzle/alm"
-  version "0.15.0"
+  version "0.15.1"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/phuzle/alm/releases/download/v0.15.0/alm_darwin_arm64.tar.gz"
-      sha256 "17d359263e819c671e599ea7809ddb4af822f4a526d73ebd740d253f6fb7ccb9"
+      url "https://github.com/phuzle/alm/releases/download/v0.15.1/alm_darwin_arm64.tar.gz"
+      sha256 "ed50d371df33949fd4fc3f32508c846ea17f55f30aba5c2a8400ae36b75de588"
     end
     on_intel do
-      url "https://github.com/phuzle/alm/releases/download/v0.15.0/alm_darwin_amd64.tar.gz"
-      sha256 "6196013bac1ea8956cc6d84fd5e37ec1f9f7cc2b466d774b5a2697b2d4034824"
+      url "https://github.com/phuzle/alm/releases/download/v0.15.1/alm_darwin_amd64.tar.gz"
+      sha256 "dbbb559be79ebc9a5f566ef12c0decdb18c4ce212c083dfedcd0c7962a641a76"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/phuzle/alm/releases/download/v0.15.0/alm_linux_arm64.tar.gz"
-      sha256 "3c139cde3f78f4327c7522821eb946d2274d247067028d3d68c8cb52e396359e"
+      url "https://github.com/phuzle/alm/releases/download/v0.15.1/alm_linux_arm64.tar.gz"
+      sha256 "1edc8efdfd8765c49a6fc25c00480f67cfa187a2041d66ced38c047a01b912c7"
     end
     on_intel do
-      url "https://github.com/phuzle/alm/releases/download/v0.15.0/alm_linux_amd64.tar.gz"
-      sha256 "b73b2626ca9aa4ddc42bbfa3ff9c9a09214c73505524d98bc4762c7af0aa8907"
+      url "https://github.com/phuzle/alm/releases/download/v0.15.1/alm_linux_amd64.tar.gz"
+      sha256 "da8cd2fae8ceb177a51ec76824e683be848c326ff68e2b58b6ed9010d193392f"
     end
   end
 
