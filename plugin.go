@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -416,9 +415,13 @@ func completePlugins(prior []string) (out []candidate) {
 		return []candidate{{"ls", "List plugins"}, {"install", "Install a plugin"}, {"update", "Update plugins"},
 			{"enable", "Turn a plugin on"}, {"disable", "Turn a plugin off, keep it installed"}, {"rm", "Remove a plugin"}}
 	}
+	if verb(prior[0], "ls") == "ls" {
+		pluginsList.complete(func(name, desc string) { out = append(out, candidate{name, desc}) })
+		return out
+	}
 	for _, p := range loadPlugins() {
-		switch prior[0] {
-		case "update", "rm", "remove", "uninstall":
+		switch verb(prior[0], "update", "rm", "enable", "disable") {
+		case "update", "rm":
 		case "enable":
 			if p.state.Enabled {
 				continue
@@ -499,7 +502,27 @@ func (p *plugin) callTool(tool string, args map[string]any) (string, error) {
 	return stdout.String(), nil
 }
 
-func pluginList(asJSON bool) error {
+var pluginsList = &listSpec{
+	cmd: "plugins ls", active: "the plugins that are on", off: "off",
+	empty: "no plugins installed (alm plugins install NAME, or github.com/ORG/REPO)",
+	cols: []listCol{
+		{name: "Name", head: "NAME"},
+		{name: "Version", head: "VERSION"},
+		{name: "Needs", head: "NEEDS"},
+		{name: "Source", head: "SOURCE"},
+		{name: "Status", head: "STATUS", values: []string{"on", "off", "broken"}},
+		{name: "Commands", head: "COMMANDS", show: colLong},
+		{name: "Installed", head: "INSTALLED", show: colLong},
+		{name: "About", head: "ABOUT", max: 80},
+	},
+	keys: map[string]string{"note": "about"},
+}
+
+func pluginList(args []string) error {
+	o, err := pluginsList.parse(args)
+	if o == nil {
+		return err
+	}
 	type row struct {
 		Name     string   `json:"name"`
 		Version  string   `json:"version"`
@@ -511,7 +534,7 @@ func pluginList(asJSON bool) error {
 		Source   string   `json:"source"`
 		Linked   bool     `json:"linked,omitempty"`
 	}
-	rows := []row{}
+	var items []listItem
 	for _, p := range loadPlugins() {
 		r := row{Name: p.Name, Version: p.Version, Status: "on", Problem: p.problem, Summary: p.Summary,
 			Commands: []string{}, Requires: []string{}, Source: p.state.Source, Linked: p.state.Linked}
@@ -527,28 +550,14 @@ func pluginList(asJSON bool) error {
 		for _, d := range p.Requires {
 			r.Requires = append(r.Requires, d.Name)
 		}
-		rows = append(rows, r)
-	}
-	if asJSON {
-		b, err := json.MarshalIndent(rows, "", "  ")
-		fmt.Println(string(b))
-		return err
-	}
-	if len(rows) == 0 {
-		fmt.Println(dim("no plugins installed (alm plugins install NAME, or github.com/ORG/REPO)"))
-		return nil
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, "NAME\tVERSION\tNEEDS\tSOURCE\tSTATUS\tABOUT")
-	for _, r := range rows {
-		st, about := green(r.Status), r.Summary
-		switch r.Status {
-		case "off":
-			st = yellow(r.Status)
-		case "broken":
-			st, about = red(r.Status), r.Problem
+		about := r.Summary
+		if r.Status == "broken" {
+			about = r.Problem
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Name, orDash(r.Version), orDash(strings.Join(r.Requires, ", ")), tildePath(r.Source), st, about)
+		// A broken one shows without -a: it's on, and needs a look.
+		items = append(items, listItem{active: p.state.Enabled, when: p.state.Installed, json: r, times: map[string]time.Time{"Installed": p.state.Installed},
+			vals: map[string]string{"Name": r.Name, "Version": r.Version, "Needs": strings.Join(r.Requires, ", "), "Source": tildePath(r.Source),
+				"Status": r.Status, "Commands": strings.Join(r.Commands, ", "), "About": about}})
 	}
-	return w.Flush()
+	return runList(pluginsList, o, items)
 }

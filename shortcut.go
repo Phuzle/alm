@@ -75,7 +75,7 @@ func cmdShortcut(args []string) error {
 		specs = []shortcutSpec{{title: title, words: pos, ask: flags["ask"]}}
 	} else {
 		specs = discoverShortcuts(*a)
-		if len(specs) > 1 && !has(flags, "yes") {
+		if len(specs) > 1 && flags["yes"] == "" {
 			if !isTTY(os.Stdin) {
 				return errors.New("several commands to set up: run it in a terminal to pick Siri phrases, or pass -y to accept the suggestions")
 			}
@@ -107,7 +107,7 @@ func cmdShortcut(args []string) error {
 	for _, sp := range specs {
 		script := env + shortcutScript(alm, sp.words, sp.ask != "")
 		out := filepath.Join(dir, sanitizeFile(sp.title)+".shortcut")
-		if err := signShortcut(shortcutPlist(script, sp.ask, !has(flags, "silent")), out); err != nil {
+		if err := signShortcut(shortcutPlist(script, sp.ask, flags["silent"] == ""), out); err != nil {
 			return err
 		}
 		files = append(files, out)
@@ -117,7 +117,7 @@ func cmdShortcut(args []string) error {
 		}
 		fmt.Printf("%s %s %s %s\n", green("+"), bold(fmt.Sprintf("%q", sp.title)), dim("→"), run)
 	}
-	if has(flags, "no-open") {
+	if flags["no-open"] != "" {
 		fmt.Println("  saved in", tildePath(dir), dim("(open each file to add it to Shortcuts)"))
 		return nil
 	}

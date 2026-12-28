@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"text/tabwriter"
 	"time"
 )
 
@@ -376,15 +375,18 @@ func guessSource(target string) (string, error) {
 
 const proxyUsage = `usage: alm proxy [--source=serve|docker|port] [--http] <target> <hostname>
        alm proxy <target> <hostname>[/path] [--if-header 'NAME: VALUE'] [--if-cookie NAME=VALUE]
-       alm proxy ls [--group NAME] [--json] | rm <hostname[/path]|target…> | rm --group NAME
+       alm proxy ls [-a] [--group NAME] [options] | rm <hostname[/path]|target…> | rm --group NAME
        alm proxy apply <group> [--take=HOSTNAME] < links.json
        alm proxy open <hostname> | url <hostname|target>
-       alm proxy setup | status | logs [-f] | restart | stop
+       alm proxy setup | status [--json] | logs [-f] [-n LINES] | restart | stop
 
   alm proxy prm pr.git                    link pr.git to the serve instance "prm"
   alm proxy --source=docker pg pg.db      a container (container:PORT picks one of its ports)
   alm proxy :5173 app.test                a port
   alm proxy :8080 http://api.test         plain HTTP instead of HTTPS (or --http)
+
+  alm proxy ls                            the links that answer now (-a: every link;
+                                          alm proxy ls --help has the filters and formats)
 
 One name can lead to several servers. The first line sets the default, the
 others send some requests elsewhere:
@@ -408,142 +410,129 @@ where its source is now, so a serve instance restarted on another port, or a
 recreated container, keeps working. Names ending in .localhost need no DNS
 setup; other endings (.git, .db, .test…) are set up once each, with your password.`
 
+const proxyOpts = commonOpts + logOpts + "-s,--source= --http --host-header= --if-header= --if-cookie= --group= --take= --json --format= "
+
+// proxySubs are the subcommands of alm proxy and the options each takes,
+// besides the common ones.
+var proxySubs = map[string][]string{
+	"add":     {"source", "http", "host-header", "if-header", "if-cookie"},
+	"rm":      {"source", "group", "if-header", "if-cookie"},
+	"apply":   {"take"},
+	"open":    {},
+	"url":     {"source"},
+	"setup":   {},
+	"status":  {"json", "format"},
+	"logs":    {"follow", "tail"},
+	"restart": {},
+	"stop":    {},
+	"run":     {},
+}
+
 func cmdProxy(args []string) error {
-	var pos []string
-	o := struct {
-		source, hostHeader  string
-		http, quiet, follow bool
-		json                bool
-		header, cookie      string
-		group               string
-		take                []string
-	}{}
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if name, val, ok := strings.Cut(a, "="); slices.Contains([]string{"--if-header", "--if-cookie", "--group", "--take"}, name) {
-			if !ok {
-				if i++; i == len(args) {
-					return fmt.Errorf("%s needs a value\n\n%s", name, proxyUsage)
-				}
-				val = args[i]
-			}
-			if val == "" {
-				return fmt.Errorf("%s needs a value\n\n%s", name, proxyUsage)
-			}
-			switch name {
-			case "--if-header":
-				o.header = val
-			case "--if-cookie":
-				o.cookie = val
-			case "--group":
-				o.group = val
-			case "--take":
-				o.take = append(o.take, val)
-			}
-			continue
-		}
+	if rest, ok := proxyLinks.asked(args); ok {
+		return proxyList(rest)
+	}
+	if wantsHelp(args, false) || args[0] == "help" {
+		fmt.Println(proxyUsage)
+		return nil
+	}
+	p, err := parseArgs("proxy", proxyOpts, args, false)
+	if err != nil {
+		return err
+	}
+	if len(p.pos) == 0 {
+		return fmt.Errorf("give a target and a hostname\n\n%s", proxyUsage)
+	}
+	sub, pos := verb(p.pos[0], "rm", "logs"), p.pos[1:]
+	if sub == "start" {
+		sub = "restart"
+	}
+	if proxySubs[sub] == nil { // alm proxy TARGET HOSTNAME
+		sub, pos = "add", p.pos
+	}
+	for name, vals := range p.opts {
 		switch {
-		case a == "-h" || a == "--help":
-			fmt.Println(proxyUsage)
-			return nil
-		case a == "--http":
-			o.http = true
-		case a == "-q" || a == "--quiet":
-			o.quiet = true
-		case a == "-f" || a == "--follow":
-			o.follow = true
-		case a == "--json":
-			o.json = true
-		case strings.HasPrefix(a, "--source="):
-			o.source = strings.TrimPrefix(a, "--source=")
-		case (a == "--source" || a == "-s") && i+1 < len(args):
-			o.source = args[i+1]
-			i++
-		case strings.HasPrefix(a, "--host-header="):
-			o.hostHeader = strings.TrimPrefix(a, "--host-header=")
-		case a == "--":
-			pos = append(pos, args[i+1:]...)
-			i = len(args)
-		case strings.HasPrefix(a, "-") && len(a) > 1 && !isPortArg(a):
-			return fmt.Errorf("unknown option %s\n\n%s", a, proxyUsage)
-		default:
-			pos = append(pos, a)
+		case name == "quiet" || name == "yes":
+		case !slices.Contains(proxySubs[sub], name):
+			var with []string
+			for s, o := range proxySubs {
+				if slices.Contains(o, name) {
+					with = append(with, s)
+				}
+			}
+			if name == "group" {
+				with = append(with, "ls")
+			}
+			slices.Sort(with)
+			return fmt.Errorf("--%s goes with alm proxy %s, not %s", name, strings.Join(with, ", "), sub)
+		case slices.Contains(vals, ""):
+			return fmt.Errorf("--%s needs a value", name)
 		}
 	}
-	if o.source != "" && !slices.Contains([]string{"serve", "docker", "port"}, o.source) {
+	source, hostHeader := p.get("source"), p.get("host-header")
+	if source != "" && !slices.Contains([]string{"serve", "docker", "port"}, source) {
 		return fmt.Errorf("--source is serve, docker or port")
 	}
-	if o.hostHeader != "" && o.hostHeader != "target" && o.hostHeader != "keep" {
+	if hostHeader != "" && hostHeader != "target" && hostHeader != "keep" {
 		return fmt.Errorf("--host-header is keep or target")
 	}
-	sub := "ls"
-	if len(pos) > 0 {
-		sub = pos[0]
+	quiet, header, cookie := p.has("quiet"), p.get("if-header"), p.get("if-cookie")
+	if len(pos) > 0 && slices.Contains([]string{"setup", "status", "logs", "restart", "stop", "run"}, sub) {
+		return fmt.Errorf("alm proxy %s takes no arguments (got %q)", sub, pos[0])
 	}
 	switch sub {
-	case "ls", "list":
-	case "rm", "remove", "unlink":
-		if o.group != "" && (len(pos) > 1 || o.header+o.cookie != "") {
-			return errors.New("remove a group or names, not both at once")
+	case "rm":
+		if g := p.get("group"); g != "" {
+			if len(pos) > 0 || header+cookie != "" {
+				return errors.New("remove a group or names, not both at once")
+			}
+			return proxySetGroup(g, nil, nil, quiet)
 		}
-	default:
-		if o.group != "" {
-			return errors.New("--group goes with ls and rm (alm proxy apply NAME makes a group)")
+		if header+cookie != "" {
+			return proxyRemoveRules(pos, header, cookie, quiet)
 		}
-	}
-	if len(o.take) > 0 && sub != "apply" {
-		return errors.New("--take goes with apply")
-	}
-	switch sub {
-	case "ls", "list":
-		return proxyList(o.json, o.group)
-	case "rm", "remove", "unlink":
-		if o.group != "" {
-			return proxySetGroup(o.group, nil, nil, o.quiet)
-		}
-		if o.header+o.cookie != "" {
-			return proxyRemoveRules(pos[1:], o.header, o.cookie, o.quiet)
-		}
-		return proxyRemove(pos[1:], o.source, o.quiet)
+		return proxyRemove(pos, source, quiet)
 	case "apply":
-		if len(pos) != 2 || o.header+o.cookie+o.source+o.hostHeader != "" || o.http {
-			return fmt.Errorf("usage: alm proxy apply <group> [--take=HOSTNAME] < links.json\n\n%s", proxyUsage)
+		if len(pos) != 1 {
+			return errors.New("usage: alm proxy apply <group> [--take=HOSTNAME] < links.json")
 		}
 		if isTTY(os.Stdin) {
 			return errors.New("apply reads the list of links from stdin: alm proxy apply NAME < links.json")
 		}
-		return proxyApply(pos[1], os.Stdin, o.take, o.quiet)
+		return proxyApply(pos[0], os.Stdin, p.opts["take"], quiet)
 	case "open":
-		return proxyOpen(pos[1:])
+		return proxyOpen(pos)
 	case "url":
-		if len(pos) != 2 {
+		if len(pos) != 1 {
 			return errors.New("usage: alm proxy url <hostname|target>")
 		}
-		r, err := proxyLookup(pos[1], o.source)
+		r, err := proxyLookup(pos[0], source)
 		if err != nil {
 			return err
 		}
 		fmt.Println(r.URL())
 		return nil
 	case "setup":
-		return proxySetup(o.quiet)
+		return proxySetup(quiet)
 	case "status":
-		return proxyStatus()
+		return proxyStatus(p)
 	case "logs":
-		return proxyLogs(o.follow)
-	case "restart", "start":
-		return proxyRestart(o.quiet)
+		n, err := p.tail()
+		if err != nil {
+			return err
+		}
+		return proxyLogs(n, p.has("follow"))
+	case "restart":
+		return proxyRestart(quiet)
 	case "stop":
-		return proxyStop()
+		return quietly(quiet, proxyStop)
 	case "run":
 		return proxyRun()
-	case "add":
-		pos = pos[1:]
 	}
 	if len(pos) != 2 {
 		return fmt.Errorf("give a target and a hostname\n\n%s", proxyUsage)
 	}
-	return proxyAdd(pos[0], pos[1], o.source, o.http, o.hostHeader, o.quiet, o.header, o.cookie)
+	return proxyAdd(pos[0], pos[1], source, p.has("http"), hostHeader, quiet, header, cookie)
 }
 
 func isPortArg(a string) bool {
@@ -797,10 +786,33 @@ func checkRoute(r proxyRoute) checked {
 	return checked{"up", c.RemoteAddr().String()}
 }
 
-// proxyList prints every link, or with group only that group's links and
+var proxyLinks = &listSpec{
+	cmd: "proxy ls", active: "the links whose server answers now", off: "not up",
+	empty: "nothing linked yet: alm proxy <serve name|container|:port> <hostname>",
+	cols: []listCol{
+		{name: "Name", head: "NAME", show: colHidden},
+		{name: "URL", head: "URL"},
+		{name: "Group", head: "GROUP", drop: true},
+		{name: "Source", head: "SOURCE", values: []string{"serve", "docker", "port"}},
+		{name: "Target", head: "TARGET"},
+		{name: "Now", head: "NOW"},
+		{name: "Used", head: "USED", drop: true},
+		{name: "Status", head: "STATUS", values: []string{"up", "down", "gone"}},
+		{name: "Added", head: "ADDED", show: colLong},
+	},
+	keys:  map[string]string{"host": "name", "address": "now"},
+	flags: map[string]string{"group": "group"},
+}
+
+// proxyList lists the links, or with --group only that group's links and
 // rules. A link of someone else that holds a rule of the group is listed
 // without being checked.
-func proxyList(asJSON bool, group string) error {
+func proxyList(args []string) error {
+	o, err := proxyLinks.parse(args)
+	if o == nil {
+		return err
+	}
+	group := o.exact["group"]
 	st, err := loadProxyState()
 	if err != nil {
 		return err
@@ -831,7 +843,6 @@ func proxyList(asJSON bool, group string) error {
 			<-slots
 		})
 	}
-	grouped := false
 	for _, r := range st.Routes {
 		rw := &row{proxyRoute: r, URL: r.URL(), linkActivity: used[r.activityKey()]}
 		mine := group == "" || r.Group == group
@@ -844,63 +855,39 @@ func proxyList(asJSON bool, group string) error {
 				check(proxyRoute{Source: x.Source, Target: x.Target}, &rr.checked)
 				rw.Rules = append(rw.Rules, rr)
 			}
-			grouped = grouped || x.Group != ""
 		}
 		if mine || len(rw.Rules) > 0 {
 			rows = append(rows, rw)
 		}
-		grouped = grouped || r.Group != ""
 	}
 	wg.Wait()
-	if asJSON {
-		b, err := json.MarshalIndent(rows, "", "  ")
-		fmt.Println(string(b))
+	now := time.Now()
+	item := func(url, name, source, target, group string, added time.Time, c checked, a linkActivity) listItem {
+		it := listItem{active: c.Status == "up", times: map[string]time.Time{"Added": added}, vals: map[string]string{
+			"Name": name, "URL": url, "Group": group, "Source": source, "Target": target, "Now": c.Addr, "Status": c.Status}}
+		if len(used) > 0 {
+			it.vals["Used"] = a.used(now)
+		}
+		if a.OpenConnections != nil && *a.OpenConnections > 0 {
+			it.when = now
+		} else if a.LastRequest != nil {
+			it.when = *a.LastRequest
+		}
+		return it
+	}
+	var items []listItem
+	for _, r := range rows {
+		it := item(r.URL, r.Host, r.Source, r.Target, r.Group, r.Added, r.checked, r.linkActivity)
+		it.json = r
+		for _, x := range r.Rules {
+			it.sub = append(it.sub, item(x.String(), r.Host+x.Path, x.Source, x.Target, x.Group, x.Added, x.checked, x.linkActivity))
+		}
+		items = append(items, it)
+	}
+	if err := runList(proxyLinks, o, items); err != nil {
 		return err
 	}
-	if len(rows) == 0 {
-		if group != "" {
-			fmt.Println(dim("nothing in the group " + group))
-		} else {
-			fmt.Println(dim("nothing linked yet: alm proxy <serve name|container|:port> <hostname>"))
-		}
-		return nil
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	now := time.Now()
-	line := func(name, source, target, group string, c checked, a linkActivity) {
-		st := orDash(c.Status)
-		switch c.Status {
-		case "up":
-			st = green(st)
-		case "down":
-			st = yellow(st)
-		case "gone":
-			st = red(st)
-		}
-		if grouped {
-			source = orDash(group) + "\t" + source
-		}
-		if len(used) > 0 {
-			st = a.used(now) + "\t" + st
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, source, target, orDash(c.Addr), st)
-	}
-	head := "URL\tSOURCE\tTARGET\tNOW\tSTATUS"
-	if grouped {
-		head = strings.Replace(head, "SOURCE", "GROUP\tSOURCE", 1)
-	}
-	if len(used) > 0 {
-		head = strings.Replace(head, "STATUS", "USED\tSTATUS", 1)
-	}
-	fmt.Fprintln(w, head)
-	for _, r := range rows {
-		line(r.URL, r.Source, r.Target, r.Group, r.checked, r.linkActivity)
-		for _, x := range r.Rules {
-			line("  ↳ "+x.String(), x.Source, x.Target, x.Group, x.checked, x.linkActivity)
-		}
-	}
-	w.Flush()
-	if !proxyServing() {
+	if !o.json && !o.quiet && o.format == "" && len(st.Routes) > 0 && !proxyServing() {
 		fmt.Fprintln(os.Stderr, yellow("\nthe proxy isn't running: alm proxy restart"))
 	}
 	return nil
@@ -928,7 +915,11 @@ func proxyServing() bool {
 func completeProxy(prev []string, emit func(name, desc string)) {
 	sub := ""
 	if len(prev) > 0 {
-		sub = prev[0]
+		sub = verb(prev[0], "ls", "rm", "logs")
+	}
+	if sub == "ls" {
+		proxyLinks.complete(emit)
+		return
 	}
 	st, _ := loadProxyState()
 	hosts := func() {
@@ -945,7 +936,7 @@ func completeProxy(prev []string, emit func(name, desc string)) {
 		}
 	}
 	switch sub {
-	case "rm", "remove", "unlink", "open", "url":
+	case "rm", "open", "url":
 		hosts()
 		return
 	case "", "add":

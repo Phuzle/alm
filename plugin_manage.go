@@ -14,16 +14,18 @@ import (
 	"time"
 )
 
-const pluginsUsage = `usage: alm plugins [ls] [--json]
+const pluginsUsage = `usage: alm plugins [ls] [-a] [options]          (alm plugins ls --help)
        alm plugins install <name|github.com/ORG/REPO|FOLDER>[@version]… [-y] [--no-deps] [--link]
        alm plugins update [name…] [-y] [--no-deps]
        alm plugins enable | disable <name…>
        alm plugins rm <name…> [--purge] [-y]
 
+  alm plugins ls                          the ones that are on (-a: all)
   alm plugins install preview             a plugin by phuzle (github.com/phuzle/alm-preview)
   alm plugins install github.com/o/r@v1   anyone's, at one release
   alm plugins install ./my-plugin --link  your own, run from its folder
 
+  -q, --quiet  print only errors
   -y, --yes    don't ask
   --no-deps    fail when a required plugin is missing, instead of offering it
   --purge      also delete the plugin's data
@@ -31,60 +33,54 @@ const pluginsUsage = `usage: alm plugins [ls] [--json]
 Plugins are programs that run with your permissions, so install ones you trust.
 How to write one: https://github.com/phuzle/alm/blob/main/docs/plugins.md`
 
-type pluginOpts struct{ yes, noDeps, link, purge, json bool }
+type pluginOpts struct{ yes, noDeps, link, purge bool }
+
+// pluginSubs are the subcommands of alm plugins and their options.
+var pluginSubs = map[string]string{
+	"install": "--no-deps --link", "update": "--no-deps -a,--all", "enable": "", "disable": "", "rm": "--purge",
+}
 
 func cmdPlugins(args []string) error {
-	sub := "ls"
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		sub, args = args[0], args[1:]
+	if rest, ok := pluginsList.asked(args); ok {
+		return pluginList(rest)
 	}
-	if sub == "service" { // what the login service runs
-		return runPluginService(args)
+	if args[0] == "service" { // what the login service runs
+		return runPluginService(args[1:])
 	}
-	var o pluginOpts
-	var names []string
-	for _, a := range args {
-		switch a {
-		case "-h", "--help":
-			sub = "help"
-		case "-y", "--yes":
-			o.yes = true
-		case "--no-deps":
-			o.noDeps = true
-		case "--link":
-			o.link = true
-		case "--purge":
-			o.purge = true
-		case "--json":
-			o.json = true
-		default:
-			if strings.HasPrefix(a, "-") {
-				return fmt.Errorf("unknown option %s\n\n%s", a, pluginsUsage)
-			}
-			names = append(names, a)
-		}
-	}
-	if len(names) == 0 && slices.Contains([]string{"install", "add", "enable", "disable", "rm", "remove", "uninstall"}, sub) {
-		return fmt.Errorf("name a plugin\n\n%s", pluginsUsage)
-	}
-	switch sub {
-	case "help":
+	if wantsHelp(args, false) || args[0] == "help" {
 		fmt.Println(pluginsUsage)
 		return nil
-	case "ls", "list":
-		return pluginList(o.json)
-	case "install", "add":
-		return pluginInstall(names, o)
-	case "update", "upgrade":
-		return pluginUpdate(names, o)
-	case "enable":
-		return pluginEnable(names)
-	case "disable":
-		return pluginDisable(names)
-	case "rm", "remove", "uninstall":
-		return pluginRemove(names, o)
 	}
-	return fmt.Errorf("unknown command %q\n\n%s", sub, pluginsUsage)
+	sub := verb(args[0], "install", "update", "enable", "disable", "rm")
+	spec, ok := pluginSubs[sub]
+	if !ok {
+		return fmt.Errorf("unknown command %q\n\n%s", args[0], pluginsUsage)
+	}
+	p, err := parseArgs("plugins", commonOpts+spec, args[1:], false)
+	if err != nil {
+		return err
+	}
+	names := p.pos
+	switch {
+	case len(names) == 0 && sub != "update":
+		return fmt.Errorf("name a plugin\n\n%s", pluginsUsage)
+	case len(names) > 0 && p.has("all"):
+		return errors.New("name plugins or use --all, not both at once")
+	}
+	o := pluginOpts{yes: p.has("yes"), noDeps: p.has("no-deps"), link: p.has("link"), purge: p.has("purge")}
+	return quietly(p.has("quiet"), func() error {
+		switch sub {
+		case "install":
+			return pluginInstall(names, o)
+		case "update":
+			return pluginUpdate(names, o)
+		case "enable":
+			return pluginEnable(names)
+		case "disable":
+			return pluginDisable(names)
+		}
+		return pluginRemove(names, o)
+	})
 }
 
 func printPluginHelp(w io.Writer) {

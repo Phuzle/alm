@@ -81,7 +81,7 @@ func failPlugins(t *testing.T, want string, args ...string) {
 func pluginStatus(t *testing.T) string {
 	t.Helper()
 	var rows []struct{ Name, Version, Status string }
-	if err := json.Unmarshal([]byte(mustPlugins(t, "ls", "--json")), &rows); err != nil {
+	if err := json.Unmarshal([]byte(mustPlugins(t, "ls", "-a", "--json")), &rows); err != nil {
 		t.Fatal(err)
 	}
 	var out []string

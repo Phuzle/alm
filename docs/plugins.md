@@ -81,7 +81,11 @@ Environment:
 | `ALM_PLUGIN_NAME`, `ALM_PLUGIN_API` | |
 | `ALM_CD_FILE` | when set, write a folder's path here to move the user's shell there (zsh, bash, fish) |
 
-**To use alm or another plugin, run it:** `"$ALM_BIN" serve ls --json`, `"$ALM_BIN" proxy :5173 app.localhost`. To set several links at once, use [`"$ALM_BIN" proxy apply`](../README.md#groups-several-links-in-one-step). Don't edit files that belong to alm or to another plugin: their format can change, and commands wait for each other where edits would collide.
+**To use alm or another plugin, run it:** `"$ALM_BIN" serve ls -a --json`, `"$ALM_BIN" proxy :5173 app.localhost`. To set several links at once, use [`"$ALM_BIN" proxy apply`](../README.md#groups-several-links-in-one-step). Don't edit files that belong to alm or to another plugin: their format can change, and commands wait for each other where edits would collide.
+
+For users, `ls` shows only what's active, unless they add `-a`. When a plugin runs `ls --json`, it gets everything either way, so plugins written for an older alm keep working.
+
+**Take the same options as alm** in your own commands, so people don't have to learn yours: [`-a`, `-f`, `--format`, `--json` and `-q` for `ls`](../README.md#listing), and [`-q`, `-y`, `logs -f`](../README.md#options-that-work-everywhere).
 
 ### MCP tools
 

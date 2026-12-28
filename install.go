@@ -3,7 +3,6 @@ package main
 import (
 	"archive/tar"
 	"compress/gzip"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +16,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"text/tabwriter"
 	"time"
 )
 
@@ -249,16 +247,115 @@ func readExampleDir(dir string) ([]example, error) {
 	return list, nil
 }
 
-var installValueFlags = map[string]string{"--as": "as", "-a": "as", "--ref": "ref", "--from": "from"}
+const installOpts = commonOpts + "--all -l,--list -f,--force --no-setup -a,--as= --ref= --from= "
+
+// listsExamples: alm install ls, --list or --json only look.
+func listsExamples(c *command, args []string) bool {
+	return c.name == "install" && (len(args) > 0 && verb(args[0], "ls") == "ls" || slices.Contains(args, "--list") || slices.Contains(args, "-l") || slices.Contains(args, "--json"))
+}
 
 func cmdInstall(args []string) error {
-	flags, names := splitFlagsWith(args, false, installValueFlags)
-	listOnly, asJSON := has(flags, "l", "list"), has(flags, "json")
-	all, force, noSetup := has(flags, "all"), has(flags, "f", "force"), has(flags, "no-setup")
-	as, ref := flags["as"], flags["ref"]
+	if len(args) > 0 && verb(args[0], "ls") == "ls" {
+		return listExamples(args[1:])
+	}
+	p, err := parseArgs("install", installOpts+"--json --filter= --format= --no-trunc", args, false)
+	if err != nil {
+		return err
+	}
+	if p.has("list") || p.has("json") { // the same as alm install ls
+		var ls []string
+		for _, k := range []string{"ref", "from", "filter", "format"} {
+			for _, v := range p.opts[k] {
+				ls = append(ls, "--"+k+"="+v)
+			}
+		}
+		for _, k := range []string{"json", "quiet", "no-trunc"} {
+			if p.has(k) {
+				ls = append(ls, "--"+k)
+			}
+		}
+		return listExamples(ls)
+	}
+	for _, k := range []string{"filter", "format", "no-trunc"} {
+		if p.has(k) {
+			return fmt.Errorf("--%s goes with ls: alm install ls --%s", k, k)
+		}
+	}
+	return quietly(p.has("quiet"), func() error { return installExamples(p) })
+}
+
+var exampleList = &listSpec{
+	cmd: "install ls", active: "the examples you can install", off: "for another system", empty: "no examples found",
+	cols: []listCol{
+		{name: "Name", head: "NAME"},
+		{name: "Alias", head: "ALIAS"},
+		{name: "Status", head: "STATUS"},
+		{name: "Description", head: "DESCRIPTION", max: 90},
+		{name: "OS", head: "OS", show: colLong},
+		{name: "Needs", head: "NEEDS", show: colLong},
+	},
+	keys: map[string]string{"note": "description"},
+}
+
+// loadExamples reads the examples and how each stands here.
+func loadExamples(from, ref string) ([]example, error) {
 	if ref == "" {
 		ref = "main"
 	}
+	list, err := fetchExamples(examplesSource(from, ref))
+	if err != nil {
+		return nil, err
+	}
+	s, err := loadStore()
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].Status = list[i].status(s, list[i].Alias)
+	}
+	return list, nil
+}
+
+func listExamples(args []string) error {
+	var from, ref string
+	args, from = takeOption(args, "--from")
+	args, ref = takeOption(args, "--ref")
+	o, err := exampleList.parse(args)
+	if o == nil {
+		return err
+	}
+	list, err := loadExamples(from, ref)
+	if err != nil {
+		return err
+	}
+	return runList(exampleList, o, exampleItems(list))
+}
+
+func exampleItems(list []example) (items []listItem) {
+	for _, ex := range list {
+		items = append(items, listItem{active: ex.supported(), json: ex, vals: map[string]string{"Name": ex.Name, "Alias": ex.Alias,
+			"Status": ex.Status, "Description": ex.Desc, "OS": strings.Join(ex.OS, ", "), "Needs": strings.Join(ex.Needs, ", ")}})
+	}
+	return items
+}
+
+// takeOption takes --name VALUE or --name=VALUE out of args.
+func takeOption(args []string, name string) (rest []string, val string) {
+	for i := 0; i < len(args); i++ {
+		if v, ok := strings.CutPrefix(args[i], name+"="); ok {
+			val = v
+		} else if args[i] == name && i+1 < len(args) {
+			i++
+			val = args[i]
+		} else {
+			rest = append(rest, args[i])
+		}
+	}
+	return rest, val
+}
+
+func installExamples(p *parsedArgs) error {
+	names, all, force, noSetup, as := p.pos, p.has("all"), p.has("force"), p.has("no-setup"), p.get("as")
 	if as != "" {
 		if err := validateName(as); err != nil {
 			return err
@@ -268,31 +365,14 @@ func cmdInstall(args []string) error {
 		}
 	}
 
-	from := examplesSource(flags["from"], ref)
-	list, err := fetchExamples(from)
+	list, err := loadExamples(p.get("from"), p.get("ref"))
 	if err != nil {
 		return err
 	}
-	s, err := loadStore()
-	if err != nil {
-		return err
-	}
-	for i := range list {
-		list[i].Status = list[i].status(s, list[i].Alias)
-	}
-
 	interactive := isTTY(os.Stdin) && isTTY(os.Stderr)
-	if listOnly || asJSON || (len(names) == 0 && !all && !interactive) {
-		if asJSON {
-			enc := json.NewEncoder(os.Stdout)
-			enc.SetIndent("", "  ")
-			return enc.Encode(list)
-		}
-		printExamples(os.Stdout, list)
-		if !listOnly {
-			return errors.New("name the examples to install (alm install ff dbstudio), or run it in a terminal to pick")
-		}
-		return nil
+	if len(names) == 0 && !all && !interactive {
+		exampleList.printTable(exampleItems(list), &listOpts{trunc: true})
+		return errors.New("name the examples to install (alm install ff dbstudio), or run it in a terminal to pick")
 	}
 
 	var picked []example
@@ -307,7 +387,7 @@ func cmdInstall(args []string) error {
 		for _, n := range names {
 			i := slices.IndexFunc(list, func(ex example) bool { return ex.Name == n || ex.Alias == n })
 			if i < 0 {
-				return fmt.Errorf("no example named %q (see `alm install --list`; for a plugin: alm plugins install %s)", n, n)
+				return fmt.Errorf("no example named %q (see `alm install ls`; for a plugin: alm plugins install %s)", n, n)
 			}
 			if !list[i].supported() && !force {
 				return fmt.Errorf("%s is %s (use --force to install it anyway)", n, osLabel(list[i].OS))
@@ -340,19 +420,6 @@ func cmdInstall(args []string) error {
 		return fmt.Errorf("could not install %s", strings.Join(failed, ", "))
 	}
 	return nil
-}
-
-func printExamples(w io.Writer, list []example) {
-	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tALIAS\tSTATUS\tDESCRIPTION")
-	for _, ex := range list {
-		st := ex.Status
-		if st == "" {
-			st = "-"
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", ex.Name, ex.Alias, st, ex.Desc)
-	}
-	tw.Flush()
 }
 
 // installExample saves one example as a script alias and runs its setup.

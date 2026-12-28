@@ -136,13 +136,6 @@ func TestListFormat(t *testing.T) {
 	}
 }
 
-func TestTakeRepeated(t *testing.T) {
-	vals, rest := takeRepeated([]string{"-a", "-f", "x", "--filter=y", "--filter", "z", "--", "-f"}, "-f", "--filter")
-	if !reflect.DeepEqual(vals, []string{"x", "y", "z"}) || !reflect.DeepEqual(rest, []string{"-a", "--", "-f"}) {
-		t.Errorf("vals=%q rest=%q", vals, rest)
-	}
-}
-
 func TestListLongSortReverse(t *testing.T) {
 	listFixture(t)
 	// Give each alias a distinct, known change time.

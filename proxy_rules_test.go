@@ -356,7 +356,7 @@ func TestProxyListRules(t *testing.T) {
 	}
 	ls := func(args ...string) (rows []row) {
 		t.Helper()
-		out, err := almCmd(append([]string{"proxy", "ls", "--json"}, args...)...).Output()
+		out, err := almCmd(append([]string{"proxy", "ls", "-a", "--json"}, args...)...).Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -380,7 +380,7 @@ func TestProxyListRules(t *testing.T) {
 	if rows := ls("--group", "none"); rows == nil || len(rows) != 0 {
 		t.Errorf("an unknown group should be an empty list, got %+v", rows)
 	}
-	out, _ := almCmd("proxy", "ls").Output()
+	out, _ := almCmd("proxy", "ls", "-a").Output()
 	if s := string(out); !strings.Contains(s, "GROUP") || !strings.Contains(s, "↳ /x") {
 		t.Errorf("table:\n%s", s)
 	}
