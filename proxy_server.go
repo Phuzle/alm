@@ -242,15 +242,15 @@ func (p *proxyServer) handler(isTLS bool) http.Handler {
 		res, err := resolveRoute(rt)
 		if err != nil {
 			if errors.Is(err, errGone) {
-				proxyPage(w, http.StatusBadGateway, html.EscapeString(rt.name()+": "+describeResolveErr(rt, err)), startHint(rt), true)
+				proxyFailed(w, r, html.EscapeString(rt.name()+": "+describeResolveErr(rt, err)), startHint(rt))
 				return
 			}
-			proxyPage(w, http.StatusBadGateway, html.EscapeString(rt.name()+": "+err.Error()), startHint(rt), true)
+			proxyFailed(w, r, html.EscapeString(rt.name()+": "+err.Error()), startHint(rt))
 			return
 		}
 		answered, done := p.used.start(rt)
 		defer done()
-		f := p.forward(rt, res.addr, isTLS)
+		f := p.forward(rt, res.addr, isGRPC(r))
 		modify := f.ModifyResponse
 		f.ModifyResponse = func(resp *http.Response) error {
 			answered()
@@ -283,6 +283,35 @@ var localTransport = func() *http.Transport {
 	return t
 }()
 
+// grpcTransport speaks HTTP/2 without TLS, which is what gRPC servers on this
+// machine speak. Any other server gets HTTP/1.1, as not all know HTTP/2.
+var grpcTransport = func() *http.Transport {
+	t := localTransport.Clone()
+	t.Protocols = new(http.Protocols)
+	t.Protocols.SetUnencryptedHTTP2(true)
+	return t
+}()
+
+// isGRPC: gRPC-Web isn't meant, it's made for HTTP/1.1.
+func isGRPC(r *http.Request) bool {
+	t, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+	t = strings.ToLower(strings.TrimSpace(t))
+	return r.ProtoMajor == 2 && (t == "application/grpc" || strings.HasPrefix(t, "application/grpc+"))
+}
+
+// proxyFailed answers a request that can't reach its server: a page, or for
+// gRPC the status UNAVAILABLE with the page's title as the message.
+func proxyFailed(w http.ResponseWriter, r *http.Request, title, body string) {
+	if !isGRPC(r) {
+		proxyPage(w, http.StatusBadGateway, title, body, true)
+		return
+	}
+	w.Header().Set("Content-Type", "application/grpc")
+	w.Header().Set("Grpc-Status", "14")
+	w.Header().Set("Grpc-Message", url.PathEscape("alm proxy: "+html.UnescapeString(title)))
+	w.WriteHeader(http.StatusOK)
+}
+
 // failLog says why requests to a link fail, at most once per link and reason
 // every 10 seconds.
 type failLog struct {
@@ -313,11 +342,15 @@ func (l *failLog) add(link string, err error) {
 	log.Printf("%s isn't answering: %s", link, reason)
 }
 
-func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) *httputil.ReverseProxy {
+func (p *proxyServer) forward(rt proxyRoute, addr string, grpc bool) *httputil.ReverseProxy {
 	target := &url.URL{Scheme: "http", Host: addr}
 	public := rt.URL()
+	transport := localTransport
+	if grpc {
+		transport = grpcTransport
+	}
 	return &httputil.ReverseProxy{
-		Transport: localTransport,
+		Transport: transport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			// These three are documented in the README; apps rely on them. The
@@ -347,7 +380,7 @@ func (p *proxyServer) forward(rt proxyRoute, addr string, isTLS bool) *httputil.
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			proxyFails.add(rt.name(), err)
-			proxyPage(w, http.StatusBadGateway, html.EscapeString(rt.name())+" isn't answering", startHint(rt), true)
+			proxyFailed(w, r, html.EscapeString(rt.name())+" isn't answering", startHint(rt))
 		},
 		ErrorLog: log.New(os.Stderr, "", log.LstdFlags),
 	}

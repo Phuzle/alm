@@ -404,7 +404,7 @@ func TestProxyForwardedHeaders(t *testing.T) {
 				rt.HostHeader = "target"
 				want["Host"] = "localhost" + addr[strings.LastIndexByte(addr, ':'):]
 			}
-			front := httptest.NewUnstartedServer((&proxyServer{}).forward(rt, addr, isTLS))
+			front := httptest.NewUnstartedServer((&proxyServer{}).forward(rt, addr, false))
 			if isTLS {
 				want["X-Forwarded-Proto"] = "https"
 				front.StartTLS()
