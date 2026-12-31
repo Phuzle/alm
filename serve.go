@@ -77,6 +77,8 @@ Options when starting:
   --env-file FILE   load variables from FILE (remembered)
   --install         install packages first (always done for a repo, when they change)
   --no-install      don't install packages
+  --force           start another version under a name whose checkout has edits, and
+                    drop them; or replace another repo's checkout
   --sandbox         run it in a container with only its folder mounted, for code you
                     haven't read (needs Docker)
 
@@ -664,9 +666,10 @@ func prepareRepo(inst *serveInst, target string, o *serveOpts) (bool, error) {
 			}
 			base = regexp.MustCompile(`[^A-Za-z0-9._-]`).ReplaceAllString(base, "-")
 			name = base
-			if serveExistsInst(name) {
+			taken := func(n string) bool { return serveExistsInst(n) || foreignCheckout(m, checkoutDir(n)) }
+			if taken(name) {
 				name = base + "-" + refName(orDefault(res.Ref, res.Label))
-				for k := 2; serveExistsInst(name); k++ {
+				for k := 2; taken(name); k++ {
 					name = fmt.Sprintf("%s-%s-%d", base, refName(orDefault(res.Ref, res.Label)), k)
 				}
 			}
@@ -675,9 +678,6 @@ func prepareRepo(inst *serveInst, target string, o *serveOpts) (bool, error) {
 			if prev != nil && groupAlive(prev.pid()) {
 				return false, fmt.Errorf("'%s' is already running (alm serve stop %s first)", name, name)
 			}
-			if prev != nil {
-				removeCheckout(prev)
-			}
 		}
 		if err := validateServeName(name); err != nil {
 			return false, err
@@ -685,7 +685,12 @@ func prepareRepo(inst *serveInst, target string, o *serveOpts) (bool, error) {
 		inst.Name = name
 		inst.Checkout = checkoutDir(name)
 	}
-	if err := ensureCheckout(m, inst.Checkout, res.Commit); err != nil {
+	if first {
+		err = ensureCheckout(m, inst.Checkout, res.Commit, o.force)
+	} else {
+		res.Commit, err = reuseCheckout(m, inst, res)
+	}
+	if err != nil {
 		return false, err
 	}
 	inst.Source, inst.URL, inst.Ref, inst.RefKind, inst.Commit, inst.Subdir = spec.Source, spec.URL, res.Ref, res.Kind, res.Commit, res.Subdir
@@ -1385,7 +1390,7 @@ func servePullCmd(s *serveInst, p *parsedArgs, wait int) error {
 	switch {
 	case ref != "":
 		spec.Ref = ref
-	case s.RefKind == "tag" || s.RefKind == "commit" || (s.RefKind == "release" && s.Ref != "release:latest"):
+	case pinnedRef(s):
 		say(fmt.Sprintf("%s is pinned to %s %s; nothing to pull (switch with --ref, --branch, --tag or --release)", s.Name, s.RefKind, s.Ref))
 		return nil
 	default:
@@ -1398,6 +1403,9 @@ func servePullCmd(s *serveInst, p *parsedArgs, wait int) error {
 	res, err := resolveRef(m, spec)
 	if err != nil {
 		return err
+	}
+	if head := checkoutHead(s.Checkout); head != "" {
+		s.Commit = head
 	}
 	if res.Commit == s.Commit && ref == "" {
 		say(fmt.Sprintf("%s is up to date (%s %s)", s.Name, res.Label, dim(short(res.Commit))))

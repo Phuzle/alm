@@ -285,6 +285,7 @@ alm serve rm app --purge           # forget it and delete its checkout
 - Packages are installed on the first run and whenever a lockfile changes. `--no-install` skips this; `--install` does it for a plain folder too.
 - A `.env.example` is copied to `.env` when there's no `.env`. `-e KEY=VALUE` and `--env-file FILE` are remembered for that server.
 - `alm serve pull NAME` moves a branch or `release:latest` checkout forward and restarts it. Tags and commits stay pinned; `--ref` switches to another.
+- Starting another ref under the same `--name` reuses that checkout, and its `.env`, also after `alm serve rm`. If you changed or committed files there, or it belongs to another repo, alm stops and says so; `--force` drops them.
 - `--sandbox` runs code you haven't read in a container (Docker): only its folder is mounted, and only its port is published.
 
 **Managing servers.**
