@@ -163,7 +163,7 @@ func (t *routeTable) get(host string) (proxyRoute, bool) {
 	t.reload()
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	host = linkName(host)
 	if r, ok := t.routes[host]; ok {
 		return r, true
 	}
@@ -217,6 +217,14 @@ type proxyServer struct {
 	used   *activity
 }
 
+// linkName is a request's host the way links are stored.
+func linkName(host string) string { return strings.ToLower(strings.TrimSuffix(host, ".")) }
+
+// httpsURL is where a plain HTTP request to an https link is sent.
+func httpsURL(host string, r *http.Request) string {
+	return "https://" + host + portSuffix(proxyHTTPSPort(), 443) + r.URL.RequestURI()
+}
+
 func hostOnly(h string) string {
 	if host, _, err := net.SplitHostPort(h); err == nil {
 		return host
@@ -234,8 +242,7 @@ func (p *proxyServer) handler(isTLS bool) http.Handler {
 			return
 		}
 		if !isTLS && !rt.HTTP {
-			u := "https://" + host + portSuffix(proxyHTTPSPort(), 443) + r.URL.RequestURI()
-			http.Redirect(w, r, u, http.StatusPermanentRedirect)
+			http.Redirect(w, r, httpsURL(host, r), http.StatusPermanentRedirect)
 			return
 		}
 		rt = rt.pick(r)

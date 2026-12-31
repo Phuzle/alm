@@ -383,6 +383,7 @@ const proxyUsage = `usage: alm proxy [--source=serve|docker|port] [--http] <targ
        alm proxy ls [-a] [--group NAME] [options] | rm <hostname[/path]|target…> | rm --group NAME
        alm proxy apply <group> [--take=HOSTNAME] < links.json
        alm proxy open <hostname> | url <hostname|target>
+       alm proxy match <url> [-H 'NAME: VALUE'] [--cookie NAME=VALUE] [--json]
        alm proxy setup | status [--json] | logs [-f] [-n LINES] | restart | stop
 
   alm proxy prm pr.git                    link pr.git to the serve instance "prm"
@@ -400,6 +401,8 @@ others send some requests elsewhere:
   alm proxy web-b shop.localhost --if-header 'X-Preview: b'
 The longest path wins, then a header, then a cookie. Remove one the same way:
 alm proxy rm shop.localhost/api/pay
+alm proxy match says which server a request would go to, and why, without
+sending it.
 
 apply makes a group of links exactly the list on stdin, in one step:
   {"links": [{"host": "shop.localhost", "source": "docker", "target": "web:8080"},
@@ -415,7 +418,7 @@ where its source is now, so a serve instance restarted on another port, or a
 recreated container, keeps working. Names ending in .localhost need no DNS
 setup; other endings (.git, .db, .test…) are set up once each, with your password.`
 
-const proxyOpts = commonOpts + logOpts + "-s,--source= --http --host-header= --if-header= --if-cookie= --group= --take= --json --format= "
+const proxyOpts = commonOpts + logOpts + "-s,--source= --http --host-header= --if-header= --if-cookie= --group= --take= --json --format= -H,--header= --cookie= "
 
 // proxySubs are the subcommands of alm proxy and the options each takes,
 // besides the common ones.
@@ -425,6 +428,7 @@ var proxySubs = map[string][]string{
 	"apply":   {"take"},
 	"open":    {},
 	"url":     {"source"},
+	"match":   {"header", "cookie", "json"},
 	"setup":   {},
 	"status":  {"json", "format"},
 	"logs":    {"follow", "tail"},
@@ -517,6 +521,11 @@ func cmdProxy(args []string) error {
 		}
 		fmt.Println(r.URL())
 		return nil
+	case "match":
+		if len(pos) != 1 {
+			return errors.New("usage: alm proxy match <url> [-H 'NAME: VALUE'] [--cookie NAME=VALUE] [--json]")
+		}
+		return proxyMatchCmd(pos[0], p)
 	case "setup":
 		return proxySetup(quiet)
 	case "status":
@@ -941,7 +950,7 @@ func completeProxy(prev []string, emit func(name, desc string)) {
 		}
 	}
 	switch sub {
-	case "rm", "open", "url":
+	case "rm", "open", "url", "match":
 		hosts()
 		return
 	case "", "add":
@@ -950,7 +959,7 @@ func completeProxy(prev []string, emit func(name, desc string)) {
 			return // after a target, the hostname is new
 		}
 	}
-	for _, c := range [][2]string{{"ls", "List links"}, {"rm", "Unlink a name"}, {"apply", "Set a group of links in one step"}, {"open", "Open a name in the browser"}, {"url", "Print a link's URL"}, {"setup", "Trust the certificate, set up DNS, start at login"}, {"status", "Is the proxy running"}, {"logs", "Show the proxy's log"}, {"restart", "Restart the proxy"}, {"stop", "Stop the proxy"}} {
+	for _, c := range [][2]string{{"ls", "List links"}, {"rm", "Unlink a name"}, {"apply", "Set a group of links in one step"}, {"open", "Open a name in the browser"}, {"url", "Print a link's URL"}, {"match", "Say which server a request would go to"}, {"setup", "Trust the certificate, set up DNS, start at login"}, {"status", "Is the proxy running"}, {"logs", "Show the proxy's log"}, {"restart", "Restart the proxy"}, {"stop", "Stop the proxy"}} {
 		emit(c[0], c[1])
 	}
 	if es, err := os.ReadDir(serveInstancesDir()); err == nil {
