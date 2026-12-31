@@ -111,14 +111,19 @@ func (c proxyCond) before(o proxyCond) int {
 	return strings.Compare(c.String(), o.String())
 }
 
-func (c proxyCond) matches(r *http.Request) bool {
+// miss is the first condition the request doesn't meet: path, header or
+// cookie, or "" when the rule matches.
+func (c proxyCond) miss(r *http.Request) string {
 	if c.Path != "" && r.URL.Path != c.Path && !strings.HasPrefix(r.URL.Path, c.Path+"/") {
-		return false
+		return "path"
 	}
 	if c.Header != nil && !slices.Contains(r.Header.Values(c.Header.Name), c.Header.Value) {
-		return false
+		return "header"
 	}
-	return c.Cookie == nil || slices.ContainsFunc(r.CookiesNamed(c.Cookie.Name), func(k *http.Cookie) bool { return k.Value == c.Cookie.Value })
+	if c.Cookie != nil && !slices.ContainsFunc(r.CookiesNamed(c.Cookie.Name), func(k *http.Cookie) bool { return k.Value == c.Cookie.Value }) {
+		return "cookie"
+	}
+	return ""
 }
 
 // check validates a condition and puts it in its one stored form.
@@ -202,16 +207,22 @@ func checkTarget(source, target string) (string, error) {
 	return "", fmt.Errorf("source is serve, docker or port, not %q", source)
 }
 
+// winner is the index of the rule that applies to a request, or -1.
+func (r proxyRoute) winner(req *http.Request) int {
+	best := -1
+	for i, x := range r.Rules {
+		if x.miss(req) == "" && (best < 0 || x.before(r.Rules[best].proxyCond) < 0) {
+			best = i
+		}
+	}
+	return best
+}
+
 // pick returns the route for one request: r itself, or r with the target of
 // the rule that matches.
 func (r proxyRoute) pick(req *http.Request) proxyRoute {
-	var best *proxyRule
-	for i := range r.Rules {
-		if x := &r.Rules[i]; x.matches(req) && (best == nil || x.before(best.proxyCond) < 0) {
-			best = x
-		}
-	}
-	if best != nil {
+	if i := r.winner(req); i >= 0 {
+		best := r.Rules[i]
 		r.Source, r.Target, r.HostHeader, r.rule = best.Source, best.Target, best.HostHeader, best.String()
 	}
 	return r

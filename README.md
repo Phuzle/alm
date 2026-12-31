@@ -343,6 +343,26 @@ alm proxy rm shop.localhost/api/pay                           # that rule only
 - If a rule's server is down, the request fails with a page that names it. It never falls back to the default.
 - Pages on one name share cookies and storage, whichever server answers. To keep logins apart, use separate names.
 
+`alm proxy match` says where a request would go, and why, without sending it:
+
+```sh
+alm proxy match https://shop.localhost/api/pay -H 'X-Preview: b' --cookie preview=b
+```
+
+- It uses the proxy's own matching. A port in the URL is ignored, and the server isn't contacted.
+- `--json` prints these fields:
+
+| Field | Value |
+| --- | --- |
+| `link` | the link for the hostname, or `null` |
+| `rule` | the rule that applies, or `null` for the link's default. Written as in `alm proxy ls --json` |
+| `skipped` | the link's other rules. `reason` is `path`, `header` or `cookie` for the first condition that isn't met, or `outranked` when a more specific rule won; `why` says it in words |
+| `upstream` | the `source` and `target` the request goes to, the `container` for Docker, and `addr`, the address it has now |
+| `redirect` | the https address, when an `http://` request is sent there first. The other fields are for the request after that |
+| `reason`, `error` | why nothing serves it: `no-link`, `gone` or `down` (it has no address now) |
+
+- It exits with 1 when nothing serves the request; the JSON is printed all the same.
+
 ### Groups: several links in one step
 
 `alm proxy apply NAME` makes a group exactly the list on stdin. It adds, changes and removes what is needed in one save, and a mistake in the list changes nothing.
