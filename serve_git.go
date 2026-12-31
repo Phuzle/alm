@@ -317,11 +317,58 @@ func latestRelease(m string, r repoSpec) string {
 	return ""
 }
 
-// ensureCheckout makes dir a worktree of mirror m at commit (creating it the
-// first time).
-func ensureCheckout(m, dir, commit string) error {
+// checkoutHead is the commit dir is at, or "" when git can't tell.
+func checkoutHead(dir string) string {
+	if !isFile(filepath.Join(dir, ".git")) { // else git looks in the folders above
+		return ""
+	}
+	out, err := git(dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil {
+		return ""
+	}
+	return out
+}
+
+// foreignCheckout: is there a checkout in dir that isn't one of mirror m's?
+func foreignCheckout(m, dir string) bool {
+	if !isFile(filepath.Join(dir, ".git")) {
+		return false
+	}
+	common, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return true
+	}
+	a, err1 := os.Stat(common)
+	b, err2 := os.Stat(m)
+	return err1 != nil || err2 != nil || !os.SameFile(a, b)
+}
+
+// checkoutEdits says what moving the checkout would lose, or "".
+func checkoutEdits(dir string) string {
+	if out, _ := git(dir, "status", "--porcelain", "--untracked-files=no"); out != "" {
+		return "files in " + tildePath(dir) + " were changed; commit them elsewhere or undo them"
+	}
+	// alm only ever checks out, so a commit as the last step is somebody's.
+	if out, err := git(dir, "log", "--walk-reflogs", "-1", "--format=%gs", "HEAD"); err == nil && strings.HasPrefix(out, "commit") {
+		return tildePath(dir) + " has commits of its own; push them or put them on a branch"
+	}
+	return ""
+}
+
+// ensureCheckout makes dir a worktree of mirror m at commit: a new one, or the
+// one an earlier server left there.
+func ensureCheckout(m, dir, commit string, force bool) error {
+	if foreignCheckout(m, dir) {
+		if !force {
+			return fmt.Errorf("%s is the checkout of another repo; use another --name, or pass --force to replace it", tildePath(dir))
+		}
+		os.RemoveAll(dir)
+	}
 	if isFile(filepath.Join(dir, ".git")) {
-		return nil
+		if checkoutHead(dir) == commit {
+			return nil
+		}
+		return moveCheckout(dir, commit, force)
 	}
 	if _, err := os.Stat(dir); err == nil {
 		// Left over from a checkout git no longer knows: start again.
@@ -340,11 +387,38 @@ func ensureCheckout(m, dir, commit string) error {
 	return nil
 }
 
+// reuseCheckout gets the checkout of a server that's started again, and
+// returns the commit it runs: the recorded one, as only pull moves a branch.
+// One with edits stays as it is. res is what the server's ref is now.
+func reuseCheckout(m string, s *serveInst, res resolvedRef) (string, error) {
+	want := s.Commit
+	if pinnedRef(s) || want == "" || revParse(m, want) == "" {
+		want = res.Commit
+	}
+	if !isFile(filepath.Join(s.Checkout, ".git")) {
+		return want, ensureCheckout(m, s.Checkout, want, false)
+	}
+	head := checkoutHead(s.Checkout)
+	if head == "" {
+		return s.Commit, nil // its clone was deleted; the files still run
+	}
+	if head != want && checkoutEdits(s.Checkout) == "" {
+		// alm 0.15.2 and older left it elsewhere, or a start was cancelled.
+		return want, moveCheckout(s.Checkout, want, false)
+	}
+	return head, nil
+}
+
+// pinnedRef: a tag, commit or named release, which pull doesn't move.
+func pinnedRef(s *serveInst) bool {
+	return s.RefKind == "tag" || s.RefKind == "commit" || (s.RefKind == "release" && s.Ref != "release:latest")
+}
+
 // moveCheckout points the worktree at another commit, refusing to drop edits.
 func moveCheckout(dir, commit string, force bool) error {
 	if !force {
-		if out, _ := git(dir, "status", "--porcelain", "--untracked-files=no"); out != "" {
-			return fmt.Errorf("files in %s were changed; commit or undo them, or pass --force", tildePath(dir))
+		if lost := checkoutEdits(dir); lost != "" {
+			return errors.New(lost + ", or pass --force to drop them")
 		}
 	}
 	args := []string{"checkout", "--quiet", "--detach"}
